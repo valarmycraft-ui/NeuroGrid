@@ -1,0 +1,50 @@
+# NeuroGrid
+
+**Immersive File System**
+
+> Don't browse your files. Enter your data.
+
+NeuroGrid ist ein geplantes immersives Dateisystem für PCVR. Verzeichnisse werden als greifbare Kisten und begehbare Räume erfahrbar. Im DataBag vorgemerkte Kopier- und Verschiebeaufträge werden beim Ablegen ausgelöst. DataFlow zeigt den messbaren Transferfortschritt als räumlichen Pfad.
+
+Zielumgebung ist Windows 11 x86-64 mit SteamVR und Meta Quest 3 als PCVR-Headset. Das Vertriebsmodell ist Freeware. Open-Source-Status und Lizenzbedingungen sind offen.
+
+## Projekt öffnen
+
+1. In Unity Hub den vorhandenen Projektordner aufnehmen und mit Unity **6000.0.62f1** (Revision `f99f05b3e950`) öffnen.
+2. Die Paketauflösung mit `Packages/manifest.json` und `Packages/packages-lock.json` abschließen lassen.
+3. `Assets/Scenes/SampleScene.unity` öffnen. Sie ist als aktivierte Build-Szene eingetragen. Ein Windows-Buildprofil ist laut Projektverantwortlichem vorhanden.
+
+| Bestandteil | Festgelegte Version |
+| --- | --- |
+| Universal Render Pipeline | 17.0.4 |
+| Input System | 1.14.2 |
+| Unity Test Framework | 1.6.0 |
+| Unity Pipeline | 1.0.1 |
+| Unity-CLI | 1.0.1 |
+
+## Dokumentation
+
+| Thema | Datei |
+| --- | --- |
+| Arbeitsregeln | [AGENTS.md](AGENTS.md) |
+| Etappen und Freigaben | [ROADMAP.md](ROADMAP.md) |
+| Änderungen | [CHANGELOG.md](CHANGELOG.md) |
+| Ist-Stand, CLI und Git | [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) |
+| Produktidee und Bedienabläufe | [CONCEPT.md](docs/CONCEPT.md) |
+| Module, Daten und Abhängigkeiten | [ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Visuelle Gestaltung | [DESIGN_GUIDELINES.md](docs/DESIGN_GUIDELINES.md) |
+| VR-Komfort | [VR_COMFORT.md](docs/VR_COMFORT.md) |
+| Regeln für Dateioperationen | [FILE_SAFETY.md](docs/FILE_SAFETY.md) |
+| Prüfszenarien | [TEST_PLAN.md](docs/TEST_PLAN.md) |
+
+## Spätere GitHub-Einrichtung
+
+Sobald der Projektverantwortliche GitHub freigibt, ein leeres privates Repository anlegen und den vorgesehenen Zugriff prüfen. Vor dem ersten Push den lokalen Commit auf vertrauliche Dateien und verteilbare Assets prüfen. Bei künftig großen Binärdateien vor deren Aufnahme entscheiden, ob Git LFS eingerichtet wird.
+
+```powershell
+git -c safe.directory=C:/Unity/NeuroGrid remote add origin <GitHub-Repository-URL>
+git -c safe.directory=C:/Unity/NeuroGrid push -u origin main
+git -c safe.directory=C:/Unity/NeuroGrid push -u origin develop
+```
+
+Die Platzhalter-URL durch die freigegebene HTTPS- oder SSH-Adresse ersetzen. Falls `origin` schon existiert, zuerst dessen Ziel prüfen. Auf GitHub `main` als Standardbranch verwenden und Änderungen über Pull Requests mit Review und den jeweils vorhandenen Prüfungen integrieren. Eine öffentliche Freigabe setzt eine gesonderte Entscheidung über Sichtbarkeit und Lizenz voraus.

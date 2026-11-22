@@ -1,0 +1,65 @@
+# Softwarearchitektur
+
+## Verantwortlichkeiten
+
+| Modul | Verantwortung |
+| --- | --- |
+| Core | Reine C#-Modelle, Provider-Schnittstellen, Host- und Eintragsreferenzen, Operationsaufträge, Transfermesswerte und Ergebniszustände. |
+| FileSystem | Implementiert die Provider-Verträge. Der simulierte Provider liefert kontrollierte Hierarchien und Transferereignisse. Ein späterer Windows-Provider kapselt Betriebssystemzugriffe, Pfadauflösung und Schutzregeln. |
+| Hosts | Wählt und verwaltet die vom Provider angebotenen Einstiegspunkte. |
+| Navigation | Verwaltet aktiven Host, Pfad und Rückkehrhistorie. Bereitet das Ziel vor und übernimmt den Wechsel nach erfolgreicher Bereitschaftsmeldung. |
+| FractalRooms | Ordnet Verzeichniseinträge der Raumdarstellung zu und bereitet Zielräume vor. Unity baut nur die benötigten Raumansichten auf. |
+| DataBag | Hält Quellreferenzen und Kopier- oder Verschiebeabsichten. Ablegen erzeugt nach erneuter Validierung einen Operationsauftrag. |
+| DataFlow | Leitet den Darstellungszustand aus den Transfermesswerten und Operationsergebnissen ab. |
+| Interaction, Persona | Übersetzen Eingaben und Greifgesten in Bedienabsichten und liefern Referenzpunkte für die Darstellung. |
+| Transitions, Rendering, UserInterface, Audio | Zeigen Raum-, Bedien- und Transferzustände und Rückmeldungen. Dateisystemzugriffe verbleiben bei den Providern. |
+
+## Abhängigkeiten und Assembly-Grenzen
+
+Der Projektaufbau in Unity verbindet Provider und Anwendungslogik am Einstiegspunkt. Der simulierte Provider und die Unity-Präsentation referenzieren Core. Die Präsentation arbeitet ansonsten über Core-Verträge und Anwendungszustände. Core kennt weder die Provider-Implementierungen noch Unity-Typen. Reine Anwendungslogik kann zunächst in Core liegen, während räumliches Layout und die Umsetzung in Unity-Objekte zur Präsentation gehören.
+
+```mermaid
+flowchart LR
+    U[Unity-Präsentation und Einstiegspunkt] --> C[NeuroGrid.Core]
+    U -->|Provider beim Start verbinden| S[Simulierter Provider]
+    S --> C
+    T[Separate Testassemblies] --> C
+    T --> S
+    P[PlayMode-Testassembly] --> U
+```
+
+- `NeuroGrid.Core` wird ohne Unity-Engine-Referenzen angelegt. Der Unity-freie simulierte Provider erhält eine eigene Assembly mit Abhängigkeit auf Core.
+- Eine Unity-Präsentationsassembly bündelt Szenenanbindung, Eingabe, Ansichten und den Einstiegspunkt.
+- EditMode-Tests referenzieren die benötigte Logik und den simulierten Provider. Eine separate PlayMode-Testassembly entsteht mit ersten Szenen- und Präsentationstests.
+- Weitere Assemblies entstehen bei konkretem Bedarf. Die Abhängigkeiten bleiben azyklisch.
+
+## Provider-Verträge
+
+Eintragsreferenzen identifizieren Provider, Host und Eintrag. Anzeigenamen, normalisierte Pfade und Metadaten dienen der Darstellung und Prüfung. Der Provider löst Referenzen zum Zeitpunkt eines Zugriffs erneut auf. Ein Operationsauftrag enthält eine Korrelations-ID, Quellreferenz, Zielverzeichnis und Absicht. Er enthält bei Bedarf eine ausdrücklich gewählte Konfliktentscheidung.
+
+Provider bieten asynchrone Host- und Verzeichnisabfragen sowie später die Ausführung von Operationen an. Abfragen und Transfers unterstützen Abbruch. Provider übersetzen erwartete Zugriffs-, Konflikt- und Verfügbarkeitsfehler in strukturierte Ergebnisse. Datei-I/O darf den Unity-Main-Thread nicht blockieren. Die Unity-Präsentation übernimmt Ergebnisse und verändert Unity-Objekte auf dem Main-Thread.
+
+## Zustandsübergänge
+
+- **Navigation.** Der bisherige Raum bleibt aktiv, während der Provider Einträge liefert und FractalRooms das Ziel vorbereitet. Nur die zuletzt gültige Anfrage darf den neuen Raum und die Rückkehrhistorie übernehmen. Fehler, Abbruch und verspätete Ergebnisse lassen den bestätigten Zustand intakt.
+- **DataBag.** Einsammeln hält Quelle und Absicht fest. Ablegen startet die Validierung. Erst ein zulässiger Auftrag erreicht den Provider. Fehlgeschlagene Einträge bleiben mit ihrem Ergebnis für eine bewusste Wiederholung sichtbar.
+- **DataFlow.** Jeder Auftrag erhält einen eigenen Zustand und Messwerte in übertragenen Bytes. Eine bekannte Gesamtgröße ermöglicht einen bestimmten Fortschritt. Bei unbekannter Gesamtgröße oder einer Operation ohne messbaren Bytefortschritt bleibt die Anzeige unbestimmt. Erfolg, Abbruch und Fehler folgen dem Provider-Ergebnis und berücksichtigen Teilergebnisse. Spätere Parallelität nutzt getrennte Zustände je Auftrag und koordiniert konkurrierende Ziele.
+
+## Geplante Ablage
+
+```text
+Assets/
+  Scenes/                         # vorhandene SampleScene
+  Settings/                       # vorhandene Unity- und URP-Assets
+  NeuroGrid/                      # geplant
+    Core/
+    FileSystem/Simulated/
+    Presentation/
+    Tests/EditMode/
+    Tests/PlayMode/
+Packages/
+ProjectSettings/
+docs/
+```
+
+Fachliche Unterordner werden bei Implementierungsbedarf innerhalb dieser Grenzen angelegt. Die Phase-0A-Wiederaufnahme legt die Unity-Ordner und Assemblies konzeptionell fest.

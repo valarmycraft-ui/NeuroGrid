@@ -1,0 +1,32 @@
+* text=auto
+
+# Unity serialization, project settings and source
+*.unity text eol=lf
+*.prefab text eol=lf
+*.meta text eol=lf
+*.mat text eol=lf
+*.asmdef text eol=lf
+*.asmref text eol=lf
+*.inputactions text eol=lf
+*.cs text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+
+# Unity .asset files may contain serialized text or binary data
+*.asset text=auto eol=lf
+
+# Binary media and models
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.psd binary
+*.fbx binary
+*.glb binary
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.mp4 binary
+*.ttf binary
+*.otf binary
+*.unitypackage binary
