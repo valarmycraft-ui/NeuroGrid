@@ -1,5 +1,10 @@
 # Änderungsprotokoll
 
+## 0.1.0-alpha.1 · Entwicklung
+
+- NG-007 ergänzt OpenXR für Windows x86-64 und SteamVR, eine eigenständige statische XR-Testszene und einen bodenbezogenen XR Origin. Die Abnahme mit der Quest 3 steht aus.
+- Die Build-Automatisierung akzeptiert Vorabversionen und prüft die XR-Testszene als Einstieg des Entwicklungsbuilds.
+
 ## 0.0.1 · Foundation
 
 - Interner technischer Meilenstein freigegeben. Editor- und Batchlauf bestätigten jeweils 18 bestandene EditMode-Tests und einen erfolgreichen Windows-x86-64-Build. Beide Builds zeigten 186 bekannte Warnungen. MXC unterstützt den lokalen Git- und Editor-Workflow. Der erfolgreiche Batchlauf nutzte wegen des Lizenz-IPC-Timeouts eine separate Freigabe.

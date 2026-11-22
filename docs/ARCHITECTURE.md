@@ -96,3 +96,7 @@ Fachliche Unterordner werden bei Implementierungsbedarf innerhalb dieser Grenzen
 Transferwarteschlange und Operationskoordination sind Anwendungslogik: Quelle/Ziel validieren, Konflikte auflösen, Fortschritt und Ergebnis trennen. Operationen dürfen auch bei Raumwechsel weiterlaufen. Die Unity-Präsentation hält keine exklusiven Dateihandles und löscht keine Quelldaten. Lebensdauer von Aufträgen ist unabhängig von der aktuellen Raumansicht.
 
 Phase 0B benötigt lediglich Core, simulierten Provider und passende EditMode-Tests; keine leeren Assemblies für sämtliche späteren Module. Provider-Verträge zuerst für Host- und Verzeichnisabfragen definieren und testen; Operationsverträge entsprechend konkretem Bedarf ergänzen. IDs, Fehlerfälle und Abbruch dürfen in der Simulation reproduzierbar sein. Die UI-/XR-Implementierung folgt ab Phase 1.
+
+## PCVR-Einstieg in NG-007
+
+`Assets/NeuroGrid/Scenes/XRTestScene.unity` enthält einen XR Origin aus XR Core Utilities, einen Bodenoffset und eine Kamera mit dem Tracked Pose Driver aus dem Input System. Die Input-Bindings beziehen Position, Rotation und Trackingzustand direkt vom HMD. Die Szene enthält statische Geometrie mit URP-Unlit-Materialien und verwendet ausschließlich vorhandene Unity-Komponenten. Eine projektspezifische XR-Assembly ist dafür entbehrlich. XR Plug-in Management startet den OpenXR-Loader für Windows. SteamVR stellt die Laufzeit systemseitig bereit. Die technischen Einstellungen stehen in der [PCVR-Einrichtung](PCVR_SETUP.md).

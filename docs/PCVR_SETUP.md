@@ -1,0 +1,31 @@
+# NeuroGrid PCVR einrichten und abnehmen
+
+## Entwicklungsstand
+
+`0.1.0-alpha.1` ist der Windows-x86-64-Entwicklungsbuild für NG-007. Unity 6000.0.62f1 und die PC-URP-Konfiguration aus der Foundation sind die Grundlage.
+
+| Unity-Paket | Version | Verwendung |
+| --- | --- | --- |
+| `com.unity.xr.openxr` | 1.16.1 | OpenXR-Loader und Interaktionsprofil |
+| `com.unity.xr.management` | 4.5.3 | Automatische XR-Initialisierung unter Standalone |
+| `com.unity.xr.core-utils` | 2.5.3 | XR Origin und Bodenreferenz |
+| `com.unity.xr.legacyinputhelpers` | 2.1.12 | Transitive Paketabhängigkeit |
+
+Unity führt OpenXR 1.16.1 und XR Plugin Management 4.5.3 als freigegebene Versionen für Unity 6000.0. Der Package Manager hat die aufgeführten Versionen für dieses Projekt aufgelöst. [OpenXR in Unity 6000.0](https://docs.unity3d.com/6000.0/Documentation/Manual/com.unity.xr.openxr.html) · [XR Plug-in Management](https://docs.unity3d.com/6000.0/Documentation/Manual/com.unity.xr.management.html)
+
+- **Project Settings > XR Plug-in Management > Standalone** verwendet `OpenXR` mit Initialisierung beim Start. Das OpenXR-Profil **Oculus Touch Controller** erfüllt die Profilprüfung. Die Szene bindet ausschließlich Kopfpose und Trackingzustand.
+- **Project Settings > Player > Windows** verwendet Direct3D 11. **OpenXR > Render Mode** ist **Single Pass Instanced**. Die Kamera verwendet die vorhandene PC-URP-Pipeline mit deaktiviertem Post-Processing und Clipping bei 0,08 m und 35 m. [OpenXR-Projektkonfiguration](https://docs.unity3d.com/Packages/com.unity.xr.openxr@1.16/manual/project-configuration.html)
+- `XRTestScene` startet mit einem unskalierten XR Origin, der Floor-Tracking anfordert, und einer einzigen Kamera. Der Boden liegt bei Y=0. Eine Unity-Einheit entspricht einem Meter. Der Tracked Pose Driver verarbeitet Position, Rotation und Trackingzustand des HMD. Ohne gültige Pose bleibt die statische Kameraposition als Desktop-Ansicht verfügbar, sofern die Windows-Laufzeit den Player normal startet.
+- Das cyanfarbene Bodenraster hat Meterabstände. Goldene und violette Referenzkörper, ein dunkler Hintergrund und der statische NEUROGRID-Schriftzug geben Bezugspunkte in verschiedenen Höhen und Entfernungen. Die Szene hat keine Animationen oder künstliche Kamerabewegung.
+- Die Project Validation ergab keine Fehler. Offen bleiben zwei optionale Hinweise zum PoseControl-Typ und zur StickControl-Layout-Option. Beide betreffen die Input-Migration und werden bei der Controller-Integration bewertet.
+
+## Quest 3 und SteamVR
+
+1. Quest 3 für PCVR mit Windows verbinden und SteamVR starten. SteamVR muss das HMD als verbunden melden.
+2. In **SteamVR > Settings > OpenXR** prüfen, ob SteamVR die aktive OpenXR-Runtime ist. Die lokale Windows-Registrierung zeigte auf SteamVR. Die Einstellung wird vom Projektverantwortlichen verwaltet.
+3. `Builds/Windows/0.1.0-alpha.1/NeuroGrid.exe` starten. Die Anwendung soll im Headset erscheinen. Beide Augen sollen das Bodenraster, die Referenzkörper und den Schriftzug ohne auffällige Darstellungsfehler sehen.
+4. Den Kopf langsam drehen und sich seitlich sowie nach vorn bewegen. Rotation und Perspektive sollen der realen Kopfpose folgen. Bodenhöhe, der Ein-Meter-Würfel und die Rasterabstände sollen plausibel wirken. Die Szene soll bei ruhigem Kopf stabil bleiben. Wenn möglich im Sitzen und Stehen prüfen.
+5. Bei der gewählten Bildwiederholrate Framezeiten und Reprojektion in SteamVR erfassen. Das langfristige 90-Hz-Ziel wird auf Referenzhardware geprüft. Den Player regulär über das Windows-Fenster beenden und das Ende der VR-Sitzung kontrollieren.
+6. Zusätzlich ohne verbundenes Headset prüfen, ob die Desktop-Ansicht ruhig bleibt und sich der Player schließen lässt. Bei Darstellungsfehlern, Trackingverlust oder Unwohlsein den Versuch beenden und Aufbau sowie Beobachtung festhalten.
+
+Die physischen Prüfungen und der Player-Start ohne HMD stehen noch aus. NG-007 bleibt bis zur Headset-Abnahme **In Abnahme**. Erstellung und Logs des Players beschreibt der [Build-Leitfaden](BUILD_GUIDE.md).

@@ -39,7 +39,7 @@ Das private GitHub-Repository und die erste Synchronisierung gehören zu NG-001.
 
 | Ticket | Aufgabe |
 | --- | --- |
-| NG-007 | OpenXR und SteamVR |
+| NG-007 | OpenXR und SteamVR · In Abnahme |
 | NG-008 | Quest-3-Controller und Input Actions |
 | NG-009 | Digitale Persona und Cyberhandschuhe |
 | NG-010 | Greifen und Laserpointer |

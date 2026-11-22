@@ -1,12 +1,12 @@
 # Entwicklungsstand
 
-Stand 22. November 2026 · Phase 0C · Foundation-Abnahme abgeschlossen
+Stand 22. November 2026 · Phase 1A · NG-007 in Abnahme
 
 ## Projektbasis
 
 - Projekt `C:\Unity\NeuroGrid` mit `Assets/`, `Packages/`, `ProjectSettings/` und `docs/`. Unity 6000.0.62f1, Revision `f99f05b3e950`.
 - URP 17.0.4, Input System 1.14.2, Unity Test Framework 1.6.0 und Unity Pipeline 1.0.1 stimmen in Manifest und Lockdatei überein. In den Player Settings ist das Input System aktiv und der Produktname lautet `NeuroGrid`. `bundleVersion` wurde von 0.1.0 auf die Foundation-Zielversion 0.0.1 gesetzt.
-- Der laufende Editor meldet das Windows-Plattformprofil mit `StandaloneWindows64` und Player-Subtarget, die Qualitätsstufe `PC`, `PC_RPAsset` und die aktivierte `Assets/Scenes/SampleScene.unity`. `PC_RPAsset` referenziert `PC_Renderer`. Die CLI meldet keine Compilerfehler. Das Projekt verwendet das eingebaute Plattformprofil ohne zusätzliches Profil-Asset.
+- Der Entwicklungsbuild `0.1.0-alpha.1` verwendet `StandaloneWindows64`, Player-Subtarget, die Qualitätsstufe `PC`, `PC_RPAsset` mit `PC_Renderer` und `Assets/NeuroGrid/Scenes/XRTestScene.unity` als einzige Build-Szene. Der Foundation-Stand mit `SampleScene` und Version `0.0.1` ist über `v0.0.1` verfügbar.
 - Die freigegebene [Designreferenz](docs/design-reference.png) blieb unverändert. Das Zielsystem ist Windows 11 x86-64 mit SteamVR und Meta Quest 3 im PCVR-Betrieb.
 - Freeware ist bestätigt. Open-Source-Status und Lizenzbedingungen sind offen.
 
@@ -20,6 +20,7 @@ Stand 22. November 2026 · Phase 0C · Foundation-Abnahme abgeschlossen
 | NG-004 | Abgeschlossen | 18 von 18 EditMode-Tests im Unity-Editor bestanden. Der Provider arbeitet mit einer In-Memory-Fixture. |
 | NG-005 | Abgeschlossen | Überarbeitetes Konzept und vollständige Roadmap in `9ac8eb4` übernommen. |
 | NG-006 | Abgeschlossen | Editor- und Batch-Automatisierung erfolgreich. Windows-x86-64-Player verifiziert und SampleScene im Editor-Build manuell abgenommen. |
+| NG-007 | In Abnahme | OpenXR, Testszene und Windows-Player technisch geprüft. SteamVR- und Quest-3-Abnahme steht aus. |
 
 ## Implementierung
 
@@ -30,10 +31,17 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 ## Entwicklungsumgebung und Git
 
 - MXC ist aktiv. Das Berechtigungsprofil `neurogrid` ermöglicht lokale Git-Lese- und Schreibzugriffe aus Codex sowie die lokale Unity-CLI-Kommunikation. Staging, Commit und Branchoperationen sind bestätigt. Git benötigt hier keine `safe.directory`-Ausnahme.
-- Die Unity-CLI **1.0.1** erreicht den laufenden Editor auf Port 7801. `unity status` kann beim Erfassen anderer lokaler Editorprozesse unvollständig sein. Aufrufe und Ausgabeorte stehen im [Build-Leitfaden](docs/BUILD_GUIDE.md).
+- Die Unity-CLI **1.0.1** erreicht den laufenden Editor. `unity status` kann beim Erfassen anderer lokaler Editorprozesse unvollständig sein. Aufrufe und Ausgabeorte stehen im [Build-Leitfaden](docs/BUILD_GUIDE.md).
 - Lokale Aufträge beginnen auf einem Feature-Branch von `develop`. Phase 0C wurde per Fast-Forward in `develop` integriert. Merges, Pushes und Release-Freigaben erfolgen nach ausdrücklicher Zustimmung. Der GitHub-Workflow steht in der [README](README.md).
 
-## Verifikation
+## Verifikation von NG-007
+
+- Der Editor meldete erfolgreiche Skriptkompilierung. Unity bestätigte Direct3D 11, Single Pass Instanced, `PC_RPAsset` und OpenXR als einzigen Standalone-Loader mit Initialisierung beim Start. Die OpenXR Project Validation fand 0 Fehler und 2 optionale Hinweise zu PoseControl und StickControl. Windows meldete SteamVR als aktive x64-OpenXR-Runtime.
+- Die geladene Testszene hat einen unskalierten XR Origin mit Floor-Tracking und genau eine aktive Kamera für beide Augen. Position, Rotation und Trackingzustand sind an das HMD gebunden. Post-Processing ist aus. Der Desktop-Render im Editor zeigte das Raster, Referenzkörper und den NEUROGRID-Schriftzug. [PCVR-Einrichtung](docs/PCVR_SETUP.md)
+- Die 18 bestehenden EditMode-Tests bestanden. Der kombinierte Editor-Lauf endete mit Exit-Code 0. Der Windows-Build für `StandaloneWindows64` dauerte 96,210 Sekunden und meldete 0 Fehler sowie 188 Warnungen. 185 Sentis-Shaderwarnungen und eine App-UI-Warnung entsprechen der Foundation. Hinzu kommen die zwei optionalen OpenXR-Eingabehinweise.
+- `Builds/Windows/0.1.0-alpha.1/NeuroGrid.exe` und `UnityPlayer.dll` sind AMD64. Alle 196 Dateien aus dem BuildReport wurden auf Vorhandensein und Größe geprüft, einschließlich `openxr_loader.dll` und `UnityOpenXR.dll`. Der gesamte Ausgabeordner umfasst 111.910.188 Byte. Lauf-ID `681d8d76d04548c484802979a3ff4530` unter `BuildLogs/0.1.0-alpha.1/` und `TestResults/0.1.0-alpha.1/`.
+
+## Verifikation der Foundation 0.0.1
 
 - Der bestehende [NUnit-XML-Bericht aus Phase 0B](docs/test-results/phase-0b-editmode.xml) enthält 18 bestandene, 0 fehlgeschlagene und 0 übersprungene EditMode-Tests. Der MXC-Funktionstest und der neue Phase-0C-Lauf über das PowerShell-Skript lieferten jeweils 18 bestandene Tests. Die lokalen Einzelergebnisse des neuen Laufs stehen unter `TestResults/0.0.1/`.
 - Der kombinierte Editor-Lauf endete mit Exit-Code 0. Unity meldete für Build `build_552b5c04ac35` das Ergebnis `Succeeded` für `StandaloneWindows64` nach 201,393 Sekunden mit 0 Fehlern und 186 Warnungen (185 Shaderwarnungen und eine App-UI-Warnung). Der Bericht nennt 107.125.328 Byte. Alle 182 darin aufgeführten Dateien sind in der berichteten Größe vorhanden. Der Ausgabeordner einschließlich zusätzlicher Dateien umfasst 107.708.258 Byte. `NeuroGrid.exe` und `UnityPlayer.dll` haben PE-Header für AMD64.
@@ -47,4 +55,4 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 
 ## Nächster Schritt
 
-Die Foundation-Tickets NG-001 bis NG-006 sind abgeschlossen. 0.0.1 ist technisch abgenommen und als interner Meilenstein freigegeben. Phase 1A erfordert einen eigenen Auftrag.
+Die physische Abnahme von NG-007 umfasst SteamVR-Start, Stereo, Kopftracking, Bodenhöhe, Maßstab, Framezeiten und reguläres Beenden. Zusätzlich ist der Player ohne HMD zu starten. NG-008 folgt nach Abnahme und eigener Freigabe.

@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $project = Split-Path -Parent $PSScriptRoot
 $assembly = 'NeuroGrid.Tests.EditMode'
-$sampleScene = 'Assets/Scenes/SampleScene.unity'
+$startupScene = 'Assets/NeuroGrid/Scenes/XRTestScene.unity'
 $exitCode = 1
 $runLock = $null
 
@@ -75,8 +75,8 @@ try {
 
     $playerSettings = Get-Content -Raw -LiteralPath (Join-Path $project 'ProjectSettings/ProjectSettings.asset')
     if ($playerSettings -notmatch '(?m)^  productName: NeuroGrid\r?$' -or
-        $playerSettings -notmatch '(?m)^  bundleVersion: (?<version>[0-9]+\.[0-9]+\.[0-9]+)\r?$') {
-        throw 'Expected product NeuroGrid and a numeric major.minor.patch version in Player Settings.'
+        $playerSettings -notmatch '(?m)^  bundleVersion: (?<version>[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)\r?$') {
+        throw 'Expected product NeuroGrid and a major.minor.patch version with an optional prerelease suffix in Player Settings.'
     }
     $version = $Matches.version
     $runId = [guid]::NewGuid().ToString('N')
@@ -131,8 +131,8 @@ try {
             }
             $buildArgs = @('build', 'run', '--target', 'StandaloneWindows64', '--output-path', $player)
             $preview = Invoke-EditorCommand (Join-Path $logDir 'build-preview.ndjson') ($buildArgs + @('--dry-run', 'true'))
-            if (-not $preview.valid -or @($preview.scenes).Count -ne 1 -or $preview.scenes[0] -ne $sampleScene) {
-                throw "Expected only '$sampleScene' in the build. Check the active Build Profile."
+            if (-not $preview.valid -or @($preview.scenes).Count -ne 1 -or $preview.scenes[0] -ne $startupScene) {
+                throw "Expected only '$startupScene' in the build. Check the active Build Profile."
             }
             $request = Invoke-EditorCommand (Join-Path $logDir 'build-request.ndjson') ($buildArgs + @('--confirm', 'true'))
             if ($request.status -ne 'queued' -or -not $request.buildId) {
@@ -159,9 +159,9 @@ try {
             }
         } else {
             $sceneSettings = Get-Content -Raw -LiteralPath (Join-Path $project 'ProjectSettings/EditorBuildSettings.asset')
-            if ([regex]::Matches($sceneSettings, '(?m)^  - enabled: 1\r?$').Count -ne 1 -or
-                $sceneSettings -notmatch '(?m)^  - enabled: 1\r?\n    path: Assets/Scenes/SampleScene\.unity\r?$') {
-                throw "Expected only '$sampleScene' enabled in EditorBuildSettings."
+            $enabledScenes = [regex]::Matches($sceneSettings, '(?m)^  - enabled: 1\r?\n    path: ([^\r\n]+)\r?$')
+            if ($enabledScenes.Count -ne 1 -or $enabledScenes[0].Groups[1].Value -ne $startupScene) {
+                throw "Expected only '$startupScene' enabled in EditorBuildSettings."
             }
             Invoke-BatchEditor (Join-Path $logDir 'build.log') @('-buildWindows64Player', $player, '-quit')
         }

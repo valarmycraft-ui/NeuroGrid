@@ -20,6 +20,13 @@ Die automatisierten Aufrufe und Protokollpfade stehen im [Build-Leitfaden](BUILD
 3. `Window > General > Test Runner` öffnen und den Reiter `EditMode` wählen. Die Gruppe `NeuroGrid.Tests.EditMode` auswählen und `Run Selected` anklicken. Der erwartete Umfang sind 18 Tests in `SimulatedFileSystemProviderTests`.
 4. Editorversion, Zielprofil, Ergebnis der Kompilierung sowie Anzahl bestandener, fehlgeschlagener und übersprungener Tests festhalten. Bei Fehlern Testname und erste zugehörige Konsolenmeldung protokollieren.
 
+## Phase 1A · OpenXR und SteamVR
+
+- Im Unity-Editor die Standalone-Project-Validation auswerten und Buildziel, Grafik-API, Stereo-Modus und einzigen aktiven Loader prüfen.
+- Die gespeicherte `XRTestScene` auf genau eine aktive Kamera, einen unskalierten XR Origin, Floor-Tracking, HMD-Bindings und abgeschaltetes Post-Processing prüfen.
+- Die 18 bestehenden EditMode-Tests ausführen. Den Windows-x86-64-Player der Vorabversion bauen, OpenXR-Laufzeitdateien und Einstiegsszene prüfen und Warnungen mit 0.0.1 vergleichen.
+- Die physische Quest-3-Abnahme umfasst SteamVR-Verbindung, Stereo in beiden Augen, Kopfrotation und Positionsverfolgung, Bodenhöhe und Maßstab, ruhige Kamera und reguläres Beenden. Bildrate, Framezeiten und Reprojektion auf Referenzhardware erfassen. Die Schritte stehen in der [PCVR-Einrichtung](PCVR_SETUP.md).
+
 ## Geplante Implementierungsprüfungen
 
 | Umgebung | Szenario | Erwartung |
