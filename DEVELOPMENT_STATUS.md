@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Stand 22. November 2026 · Phase 1A · NG-007 in Abnahme
+Phase 1A · NG-007 abgeschlossen
 
 ## Projektbasis
 
@@ -20,7 +20,7 @@ Stand 22. November 2026 · Phase 1A · NG-007 in Abnahme
 | NG-004 | Abgeschlossen | 18 von 18 EditMode-Tests im Unity-Editor bestanden. Der Provider arbeitet mit einer In-Memory-Fixture. |
 | NG-005 | Abgeschlossen | Überarbeitetes Konzept und vollständige Roadmap in `9ac8eb4` übernommen. |
 | NG-006 | Abgeschlossen | Editor- und Batch-Automatisierung erfolgreich. Windows-x86-64-Player verifiziert und SampleScene im Editor-Build manuell abgenommen. |
-| NG-007 | In Abnahme | Quest 3 und SteamVR mit dem vorherigen Build erfolgreich geprüft. Der korrigierte Build wartet auf manuelle Nachprüfung mit und ohne HMD. |
+| NG-007 | Abgeschlossen | Der Projektverantwortliche hat den korrigierten Build mit Quest 3 und SteamVR sowie den Desktop-Start ohne HMD manuell abgenommen. |
 
 ## Implementierung
 
@@ -43,6 +43,8 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 
 ### Desktop-Fallback und physische Rückmeldung
 
+- Die manuelle Nachprüfung des korrigierten Builds `0.1.0-alpha.1` war erfolgreich. Mit Quest 3 und SteamVR funktionieren Headset-Tracking und räumliche Darstellung. Ohne HMD startet der Desktop-Fallback mit horizontal ausgerichteter Kamera.
+
 - Der Projektverantwortliche bestätigte beim vorherigen Build mit Quest 3 und SteamVR Tracking, Raumgefühl, Maßstab und subjektive Flüssigkeit. Quantitative Messungen stehen aus. Beim Start ohne HMD war die Kamera stark geneigt. Der alte Startpfad hatte keine eigene Übergabesperre für Pose und XR-Ausgabe. Das Player-Log enthält keine Pose-Samples, daher bleibt die genaue Quelle der Kameraneigung offen.
 - Die einzige Kamera verwendet bis zur gültigen Kopfpose einen Szenenanker auf 1,65 m Höhe mit horizontalem Blick auf den Schriftzug. Ein laufendes XR-Display und eine getrackte, vollständige und numerisch gültige Kopfpose sind Voraussetzung für die einmalige Übergabe an den Tracked Pose Driver. Kurzer Trackingverlust löst keinen Wechsel zurück zur Desktop-Ansicht aus.
 - Beim erneuten Editor-Lauf bestanden 18 bestehende und 5 neue EditMode-Testfälle. Die OpenXR Project Validation meldete 0 Fehler und die 2 bekannten optionalen Eingabehinweise. Windows x86-64 wurde mit Exit-Code 0 gebaut. Unity meldete 19,273 Sekunden, 0 Build-Fehler und dieselben 188 Warnungen. Alle 197 Dateien aus dem BuildReport wurden in der neuen Ausgabe geprüft. Lauf-ID `9630c29a751b40e8a651eca47a96b642` unter `BuildLogs/0.1.0-alpha.1/` und `TestResults/0.1.0-alpha.1/`.
@@ -62,4 +64,4 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 
 ## Nächster Schritt
 
-Den korrigierten Player mit Quest 3 und ohne HMD manuell nachprüfen. Quantitative Framezeiten stehen aus. NG-008 folgt nach Abnahme und eigener Freigabe.
+Quantitative Performance-Messungen stehen aus. NG-008 erfordert einen eigenen Auftrag.
