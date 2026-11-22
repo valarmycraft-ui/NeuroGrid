@@ -4,6 +4,9 @@
     "references": [
         "NeuroGrid.Core",
         "NeuroGrid.FileSystem.Simulated",
+        "NeuroGrid.XR",
+        "Unity.InputSystem",
+        "Unity.RenderPipelines.Universal.Runtime",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

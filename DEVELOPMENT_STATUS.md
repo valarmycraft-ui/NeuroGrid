@@ -20,7 +20,7 @@ Stand 22. November 2026 · Phase 1A · NG-007 in Abnahme
 | NG-004 | Abgeschlossen | 18 von 18 EditMode-Tests im Unity-Editor bestanden. Der Provider arbeitet mit einer In-Memory-Fixture. |
 | NG-005 | Abgeschlossen | Überarbeitetes Konzept und vollständige Roadmap in `9ac8eb4` übernommen. |
 | NG-006 | Abgeschlossen | Editor- und Batch-Automatisierung erfolgreich. Windows-x86-64-Player verifiziert und SampleScene im Editor-Build manuell abgenommen. |
-| NG-007 | In Abnahme | OpenXR, Testszene und Windows-Player technisch geprüft. SteamVR- und Quest-3-Abnahme steht aus. |
+| NG-007 | In Abnahme | Quest 3 und SteamVR mit dem vorherigen Build erfolgreich geprüft. Der korrigierte Build wartet auf manuelle Nachprüfung mit und ohne HMD. |
 
 ## Implementierung
 
@@ -41,6 +41,13 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 - Die 18 bestehenden EditMode-Tests bestanden. Der kombinierte Editor-Lauf endete mit Exit-Code 0. Der Windows-Build für `StandaloneWindows64` dauerte 96,210 Sekunden und meldete 0 Fehler sowie 188 Warnungen. 185 Sentis-Shaderwarnungen und eine App-UI-Warnung entsprechen der Foundation. Hinzu kommen die zwei optionalen OpenXR-Eingabehinweise.
 - `Builds/Windows/0.1.0-alpha.1/NeuroGrid.exe` und `UnityPlayer.dll` sind AMD64. Alle 196 Dateien aus dem BuildReport wurden auf Vorhandensein und Größe geprüft, einschließlich `openxr_loader.dll` und `UnityOpenXR.dll`. Der gesamte Ausgabeordner umfasst 111.910.188 Byte. Lauf-ID `681d8d76d04548c484802979a3ff4530` unter `BuildLogs/0.1.0-alpha.1/` und `TestResults/0.1.0-alpha.1/`.
 
+### Desktop-Fallback und physische Rückmeldung
+
+- Der Projektverantwortliche bestätigte beim vorherigen Build mit Quest 3 und SteamVR Tracking, Raumgefühl, Maßstab und subjektive Flüssigkeit. Quantitative Messungen stehen aus. Beim Start ohne HMD war die Kamera stark geneigt. Der alte Startpfad hatte keine eigene Übergabesperre für Pose und XR-Ausgabe. Das Player-Log enthält keine Pose-Samples, daher bleibt die genaue Quelle der Kameraneigung offen.
+- Die einzige Kamera verwendet bis zur gültigen Kopfpose einen Szenenanker auf 1,65 m Höhe mit horizontalem Blick auf den Schriftzug. Ein laufendes XR-Display und eine getrackte, vollständige und numerisch gültige Kopfpose sind Voraussetzung für die einmalige Übergabe an den Tracked Pose Driver. Kurzer Trackingverlust löst keinen Wechsel zurück zur Desktop-Ansicht aus.
+- Beim erneuten Editor-Lauf bestanden 18 bestehende und 5 neue EditMode-Testfälle. Die OpenXR Project Validation meldete 0 Fehler und die 2 bekannten optionalen Eingabehinweise. Windows x86-64 wurde mit Exit-Code 0 gebaut. Unity meldete 19,273 Sekunden, 0 Build-Fehler und dieselben 188 Warnungen. Alle 197 Dateien aus dem BuildReport wurden in der neuen Ausgabe geprüft. Lauf-ID `9630c29a751b40e8a651eca47a96b642` unter `BuildLogs/0.1.0-alpha.1/` und `TestResults/0.1.0-alpha.1/`.
+- In der Quest 3 wirkten entfernte cyanfarbene Rasterlinien unterbrochen und pixelig. Vermutet wird Subpixel-Aliasing. Die Rasterdarstellung bleibt unverändert. Distanzabhängigkeit, Antialiasing und sanftes Ausblenden mit Blick auf VR-Performance gehören zu NG-013.
+
 ## Verifikation der Foundation 0.0.1
 
 - Der bestehende [NUnit-XML-Bericht aus Phase 0B](docs/test-results/phase-0b-editmode.xml) enthält 18 bestandene, 0 fehlgeschlagene und 0 übersprungene EditMode-Tests. Der MXC-Funktionstest und der neue Phase-0C-Lauf über das PowerShell-Skript lieferten jeweils 18 bestandene Tests. Die lokalen Einzelergebnisse des neuen Laufs stehen unter `TestResults/0.0.1/`.
@@ -55,4 +62,4 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 
 ## Nächster Schritt
 
-Die physische Abnahme von NG-007 umfasst SteamVR-Start, Stereo, Kopftracking, Bodenhöhe, Maßstab, Framezeiten und reguläres Beenden. Zusätzlich ist der Player ohne HMD zu starten. NG-008 folgt nach Abnahme und eigener Freigabe.
+Den korrigierten Player mit Quest 3 und ohne HMD manuell nachprüfen. Quantitative Framezeiten stehen aus. NG-008 folgt nach Abnahme und eigener Freigabe.

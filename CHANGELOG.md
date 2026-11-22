@@ -2,6 +2,8 @@
 
 ## 0.1.0-alpha.1 · Entwicklung
 
+- NG-007 stabilisiert die Desktop-Startkamera bis zur ersten gültigen HMD-Pose. Die bestätigte Quest-3-Abnahme des vorherigen Builds und die auffälligen Rasterlinien sind im PCVR-Leitfaden dokumentiert.
+
 - NG-007 ergänzt OpenXR für Windows x86-64 und SteamVR, eine eigenständige statische XR-Testszene und einen bodenbezogenen XR Origin. Die Abnahme mit der Quest 3 steht aus.
 - Die Build-Automatisierung akzeptiert Vorabversionen und prüft die XR-Testszene als Einstieg des Entwicklungsbuilds.
 

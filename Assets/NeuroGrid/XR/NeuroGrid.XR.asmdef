@@ -1,0 +1,9 @@
+{
+    "name": "NeuroGrid.XR",
+    "rootNamespace": "NeuroGrid.XR",
+    "references": [
+        "Unity.InputSystem",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "autoReferenced": false
+}
