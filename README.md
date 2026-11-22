@@ -48,3 +48,14 @@ git -c safe.directory=C:/Unity/NeuroGrid push -u origin develop
 ```
 
 Die Platzhalter-URL durch die freigegebene HTTPS- oder SSH-Adresse ersetzen. Falls `origin` schon existiert, zuerst dessen Ziel prüfen. Auf GitHub `main` als Standardbranch verwenden und Änderungen über Pull Requests mit Review und den jeweils vorhandenen Prüfungen integrieren. Eine öffentliche Freigabe setzt eine gesonderte Entscheidung über Sichtbarkeit und Lizenz voraus.
+
+## Zielbild und Referenzhardware
+
+NeuroGrid ist ein vollwertiger immersiver VR-Dateimanager, keine Spielsimulation. Matrix Hub und Matrix Warp verbinden Hosts; DataExpand und DataCollapse machen Verzeichnisse durch zweihändige Gesten zu begehbaren Räumen nach dem Bigger-on-the-Inside-Prinzip. Weitere Werkzeuge ergänzen die klassische Dateiverwaltung. Siehe [Produktkonzept](docs/CONCEPT.md).
+
+- Plattform: Windows 11 x86-64, PCVR, SteamVR als OpenXR-Runtime, Quest 3 mit Touch Plus Controllern; keine native Quest-Standalone-App.
+- Geplant: OpenXR und XR Interaction Toolkit ab Phase 1, Unity Input System; aktuell noch keine XR-Implementierung.
+- Referenz: Intel Core i5-11400F, NVIDIA RTX 3060 12 GB und Quest 3. Ziel: stabile 90 FPS bei 90 Hz und geeigneter Renderauflösung (noch nicht gemessen).
+- Oberfläche: Deutsch und Englisch; technische Dokumentation Deutsch, Code Englisch.
+- Sekundärer Claim: Jack into your filesystem.
+- [Visuelle Designreferenz](docs/design-reference.png). Die Veröffentlichung als Freeware ist geplant; keine Lizenzentscheidung oder öffentliche Freigabe erfolgt.

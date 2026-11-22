@@ -18,3 +18,12 @@ Diese Regeln gelten für die geplante Windows-Integration. Die frühe Entwicklun
 - Parallele Schreibaufträge auf dieselben oder überlappende Ziele werden koordiniert, bevor mehrere Transfers freigegeben werden.
 
 Provider melden nachvollziehbare Ergebnisse wie Erfolg, Konflikt, fehlende Berechtigung, Abbruch und Teilerfolg. Gemessene Bytes beschreiben den Fortschritt. Erst das bestätigte Ergebnis signalisiert Abschluss. Diagnosen verwenden korrelierbare Auftrags-IDs und beschränken Dateinamen und absolute Pfade auf den für den jeweiligen Zweck erforderlichen Umfang.
+
+## Löschen, Wiederherstellen und weitere Operationen
+
+- Keine automatische Administratorausführung oder Umgehung von Windows-Zugriffsrechten. Lokale Hosts und Netzwerkfreigaben nur im vom Nutzer vorgesehenen Umfang; keine standardmäßige Cloudübertragung, Telemetrie oder rekursive Analyse sämtlicher Laufwerke beim Start.
+- Löschen standardmäßig über Windows-Papierkorb, sofern unterstützt. Wo kein Papierkorb möglich ist, nicht stillschweigend endgültig löschen: gesonderte eindeutige Bestätigung mit Quelle und Umfang oder Abbruch. Dauerhaftes Löschen niemals durch bloßes Greifen oder Fallenlassen auslösen.
+- Wiederherstellung, Umbenennen und Rückgängig müssen Zielkonflikte und spätere Änderungen erkennen; Undo nur für tatsächlich unterstützte und ausreichend protokollierte Aktionen anbieten. Kein pauschales Versprechen, jede Aktion rückgängig machen zu können.
+- Archive beim Entpacken gegen Pfadausbruch, absolute Pfade, Links/Reparse Points und übermäßige Ressourcenbelegung absichern; kein unbeabsichtigtes Überschreiben.
+- Externe Windows-Anwendungen ausschließlich aufgrund ausdrücklicher Nutzeraktion öffnen. Keine automatische Ausführung beim Navigieren oder Vorschauen. Extern gestartete Programme unterliegen nicht dem internen Read-only-Vertrag von NeuroGrid.
+- Tests mit echten Schreib- und Löschoperationen bleiben bis zur gesonderten Freigabe auf isolierte Testwurzeln beschränkt; Fehlerzustände und Wiederanlauf prüfen. Keine Erfolgsmeldung vor bestätigtem Operationsresultat.

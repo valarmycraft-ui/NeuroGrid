@@ -18,3 +18,10 @@ Die folgenden Vorgaben gelten für die spätere PCVR-Implementierung und die Abn
 ## Abnahme im Headset
 
 Prüfe wiederholtes Betreten und Verlassen von Räumen, Abbruch eines Wechsels, Neuzentrierung, Griffreichweite und Panel-Lesbarkeit im Sitzen und Stehen. Prüfe die reduzierte Variante der Portal- und Warp-Effekte. Protokolliere Headset, Verbindung, Bildwiederholrate, Framezeiten sowie auffällige Aussetzer in ruhigen und dichten Räumen und während eines Transfers. Die Leistungsabnahme richtet sich nach dem gewählten Bildwiederholmodus der Zielhardware. Testpersonen können bei Unwohlsein jederzeit abbrechen. Siehe [TEST_PLAN.md](TEST_PLAN.md).
+
+## Verbindliche Übergangs- und Eingaberegeln
+
+- DataExpand: nur die Kiste lokal mit der Handbewegung skalieren, danach komfortabel überblenden. DataCollapse: explizite Raumgriffe, Elternraum erst bei Bereitschaft übernehmen. Keine Skalierung des XR-Rigs, keine virtuelle Körpergrößenänderung, keine künstliche Kopfbewegung, kein Einsaugeffekt.
+- Matrix Warp: Portal, Dematerialisierung, räumlich begrenzter Datenkanal und Materialisierung. Kopf- und Controllertracking bleiben aktiv; Persona, DataBag, stabile Bezugspunkte, Bodenhöhe und Horizont bleiben erhalten. Komfortstufen und vollständig abschaltbare Animation. Keine erzwungene Rotation, Kamerawackeln, Motion Blur oder Stroboskope. Langsame Netzverbindung mit ruhigem Status statt Dauereffekt anzeigen.
+- Alternative einhändige Navigation/Laserpointer, Rückkehrfunktion und Linkshänder-Unterstützung. Zweihändige Gesten dürfen nicht notwendige Voraussetzung sein. Körperbezogene Werkzeuge im Sitz- und Stehmodus erreichbar und ausblendbar, kein aggressives Nachführen am Kopf.
+- Asynchrone Abfragen, begrenzte Objektzahlen und Effekte; keine blockierenden Dateizugriffe auf dem Unity-Main-Thread. Referenzhardware i5-11400F, RTX 3060 12 GB, Quest 3. Ziel stabile 90 FPS bei 90 Hz und geeigneter Renderauflösung; tatsächliche Framezeiten und Reprojektion messen, Ziel nicht als erreicht behaupten.

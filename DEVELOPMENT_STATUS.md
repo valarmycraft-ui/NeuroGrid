@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Stand 22. November 2026 · Phase 0A Recovery 2
+Stand 22. November 2026 · Phase 0A · Dokumentationsreview nach lokalem Initialcommit
 
 ## Projektbasis
 
@@ -10,15 +10,18 @@ Stand 22. November 2026 · Phase 0A Recovery 2
 - Die freigegebene [Designreferenz](docs/design-reference.png) blieb unverändert. Das Zielsystem ist Windows 11 x86-64 mit SteamVR und Meta Quest 3 im PCVR-Betrieb.
 - Phase 0B wurde nicht begonnen. Freeware ist bestätigt. Open-Source-Status und Lizenzbedingungen sind offen.
 
-## Tickets
+## Tickets und Freigaben
 
-| Ticket | Stand |
-| --- | --- |
-| NG-001 | Vorhandenen Unity- und Git-Bestand geprüft. Git-Regeln und spätere GitHub-Einrichtung dokumentiert. Lokaler Git-Stand siehe unten. |
-| NG-003 | Freigegebene Architektur, Modulgrenzen, Abhängigkeiten, Assembly-Strategie und geplante Ablage dokumentiert. |
-| NG-005 | Alle 13 vorgesehenen Dokumentations- und Git-Konfigurationsdateien erstellt. |
+| Ticket | Stand | Nachweis / offen |
+| --- | --- | --- |
+| NG-001 | Teilweise abgeschlossen | Lokaler Erstcommit und develop vorhanden. GitHub-Repository, Remote und Push noch nicht freigegeben. |
+| NG-002 | Vorprüfung erfolgt | Unity/URP-Versionen nachgewiesen; Implementierungs- und Buildprüfung offen. |
+| NG-003 | Konzeption abgeschlossen | Architektur dokumentiert und im Chat geprüft; technische Implementierung folgt separat. |
+| NG-004 | Offen | Simulierter Provider und Tests folgen in 0B. |
+| NG-005 | Dokumentation erstellt und inhaltlich geprüft | Ursprüngliche 100 Tickets und fehlende Konzeptentscheidungen durch dieses Review wiederhergestellt. Übernahme und Commit des Reviews lokal noch zu bestätigen. |
+| NG-006 | Offen | Automatisierte Builds und Abschlussprüfung folgen in 0C. |
 
-Der ursprüngliche Masterprompt und separate frühere Abschlussberichte lagen im geprüften Projektbestand nicht vor. Grundlage waren die in Recovery 2 bestätigten Ergebnisse und Freigaben sowie die vorhandenen Projektdateien.
+Codex hatte beim Recovery 2 keinen vollständigen ursprünglichen Masterprompt. Das anschließende Review im Chat gleicht die exportierten elf Markdown-Dateien mit der ursprünglichen Planung ab. Phase 0B ist noch nicht begonnen oder freigegeben.
 
 ## Unity-CLI
 
@@ -34,23 +37,17 @@ Der Verbindungsaufruf listete unter anderem `build`, `build.target`, `diagnostic
 
 ## Lokales Git
 
-Der Ausgangsstand war ein vorhandenes Repository mit ungeborenem Branch `main`, leerem Index und ohne Remote. Die Git-Ausnahme `-c safe.directory=C:/Unity/NeuroGrid` gilt pro Aufruf. Der frühere Sandbox-Fehler `helper_unknown_error: setup refresh had errors` war laut Projektverantwortlichem nach Korrektur des Besitzers von `.git` behoben. Projektdateien konnten in dieser Wiederaufnahme gelesen und geschrieben werden.
-
-Der Versuch, die Dateien zu stagen, scheiterte in der Sandbox mit `Unable to create 'C:/Unity/NeuroGrid/.git/index.lock': Permission denied`. Der Erstcommit und `develop` sind damit noch offen. Die lokale Git-Einrichtung (NG-001) endet mit den folgenden Schritten außerhalb der Sandbox. Die Befehle nacheinander ausführen und bei einem Fehler vor dem nächsten Befehl anhalten.
-
-```powershell
-Set-Location 'C:\Unity\NeuroGrid'
-git -c safe.directory=C:/Unity/NeuroGrid add -- .gitattributes .gitignore .vsconfig AGENTS.md README.md ROADMAP.md CHANGELOG.md DEVELOPMENT_STATUS.md Assets Packages ProjectSettings docs
-git -c safe.directory=C:/Unity/NeuroGrid diff --cached --stat
-git -c safe.directory=C:/Unity/NeuroGrid diff --cached --check
-git -c safe.directory=C:/Unity/NeuroGrid commit -m "Initialize NeuroGrid project and Phase 0A documentation"
-git -c safe.directory=C:/Unity/NeuroGrid branch develop
-git -c safe.directory=C:/Unity/NeuroGrid branch -avv
-git -c safe.directory=C:/Unity/NeuroGrid status --short --branch
-```
-
-`main` und `develop` sollen anschließend auf denselben Erstcommit zeigen. Die spätere GitHub-Einrichtung steht in [README.md](README.md).
+- Der ursprüngliche Sandbox-Setupfehler (`helper_unknown_error: setup refresh had errors`) wurde durch Korrektur des `.git`-Besitzers behoben. Lese- und Schreibzugriff auf Projektdateien ist bestätigt.
+- Git-Lesezugriff bei `dubious ownership`: `git -c safe.directory=C:/Unity/NeuroGrid …` pro Aufruf. Keine globale Ausnahme. Git-Schreiben innerhalb der Sandbox scheiterte an `.git/index.lock`; keine weiteren Rechteänderungen ohne separaten Auftrag. Git-Commits und Branchwechsel vorerst in normaler PowerShell außerhalb der Sandbox durchführen.
+- Lokaler Initialcommit bestätigt: `6cce7e4` – `chore: establish NeuroGrid project foundation` (76 Dateien). `main` und `develop` zeigten auf denselben Commit; `develop` war aktiv.
+- Die letzte übermittelte Statusausgabe enthielt eine unversionierte Datei `tablish NeuroGrid project foundation…`; ihr Inhalt wurde als versehentlich gespeicherte Git-Pager-Hilfe identifiziert. Entfernung und sauberer Arbeitsbaum sind noch vom Projektverantwortlichen zu bestätigen. Nicht in den nächsten Commit aufnehmen.
+- Dieses Review liefert ausschließlich elf Markdown-Dateien als ZIP mit korrekter Projektstruktur. Übernahme, Prüfung und Review-Commit auf `develop` stehen noch aus. Keine Änderungen an `Assets`, `Packages`, `ProjectSettings`, Git-Konfiguration oder Designreferenz durch das Review.
+- GitHub-Einrichtung gemäß [README.md](README.md) bleibt separat freizugeben.
 
 ## Verifikation
 
 Vorhandensein der 13 Dateien, interne Markdown-Links, Paketversionen in Manifest und Lockdatei sowie Git-Aufnahme und -Ignore-Regeln wurden geprüft. Der SHA-256-Wert der Designreferenz blieb `161BD443BEFB704D66527DBC299766B741DDCA15BA7758C1BD74113A173D7E9D`. Build-, EditMode-, PlayMode- und Headset-Tests stehen für die späteren Implementierungsphasen im [Testplan](docs/TEST_PLAN.md).
+
+## Nächster Auftrag (nach lokaler Übernahme und Freigabe)
+
+Phase 0B, NG-002 und NG-004, Sol Medium bzw. ein geeignetes verfügbares Codex-Modell. Unity-Version und Pakete unverändert lassen, Core- und Simulated-Provider-Assemblies sowie erste EditMode-Vertragstests anlegen. Windows/URP-Basis prüfen. Keine XR-Pakete oder echten Dateizugriffe. Falls Tests innerhalb der Sandbox nicht gestartet werden können, genaue manuelle Befehle und offene Nachweise liefern. Phase 0C nicht vorziehen.

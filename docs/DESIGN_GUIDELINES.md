@@ -22,3 +22,11 @@ Orange kennzeichnet die Verschiebeabsicht. Im DataFlow steht Rot für die noch z
 - Das seitliche DataFlow-Panel zeigt eine dreidimensionale holografische Miniatur neben der Persona. Der räumliche Transferpfad verbindet Quelle und Ziel symbolisch. Farbe und Längenanteile bilden nur gemessenen Bytefortschritt ab. Bei unbekannter Gesamtgröße zeigt ein eigenes Symbol Aktivität ohne proportionale Füllung.
 
 Die Präsentation priorisiert Auswahl, Lesbarkeit und Feedback bei dicht belegten Räumen. Emission und Transparenz bleiben so dosiert, dass Kanten, Text und greifbare Flächen unterscheidbar sind.
+
+## Markenidentität und räumliche Lesbarkeit
+
+Produktname NeuroGrid, Untertitel Immersive File System, Hauptclaim **Don't browse your files. Enter your data.** Retrofuturistischer Cyberspace als eigenständige Designsprache, keine Übernahme geschützter Elemente aus den Inspirationswerken. Transparente cyanfarbene Ordnerkisten, goldene Dateiobjekte, violette Akzente, dunkles Raster, Portalbögen und schwarze Cyberhandschuhe gemäß Referenz. Deutscher und englischer Text muss im Headset gleich gut lesbar sein.
+
+Dateitypen durch Form/Symbol und Farbe unterscheidbar machen. Größen können Datenmengen logarithmisch und begrenzt symbolisieren; unbekannte Größen neutral markieren. Keine rekursive Größenberechnung nur für die initiale Darstellung. Gesperrte Bereiche mit Warnsymbol und Beschriftung kennzeichnen. Holografische Pfadleiste, Kontextmenüs und Werkzeuge bleiben funktional und erfassen keine unbeabsichtigten Aktionen.
+
+Warp nur bei Hostwechsel; lokale Ordnerwechsel per Expand/Collapse. Seitliches DataFlow-Diorama standardmäßig außerhalb des zentralen Sichtfelds, mit klaren Quell-/Zielbezeichnungen, messbarem Fortschritt und Transferstatistiken. Stabile räumliche Bezugspunkte, dosierte Bloom-/Partikeleffekte und lesbare Texte haben Vorrang vor dekorativer Komplexität. Die Referenz ist kein pixelgenauer UI-Entwurf; vereinfachte frühe Prototypen sind zulässig.

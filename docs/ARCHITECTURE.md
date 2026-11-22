@@ -63,3 +63,22 @@ docs/
 ```
 
 Fachliche Unterordner werden bei Implementierungsbedarf innerhalb dieser Grenzen angelegt. Die Phase-0A-Wiederaufnahme legt die Unity-Ordner und Assemblies konzeptionell fest.
+
+## Ergänzende fachliche Module und Grenzen
+
+| Modul | Verantwortung / Einordnung |
+| --- | --- |
+| Matrix Hub | Präsentation der vom Host-Manager angebotenen Einstiegspunkte; keine direkte Laufwerksabfrage aus der Szene. |
+| DataExpand / DataCollapse | Gesten in Navigationsabsichten umwandeln; zustandsbasierter Übergang nach Zielbereitschaft, Abbruch ohne Commit des Navigationszustands. |
+| MatrixTransitionSystem | Komfortable Hostübergänge; Render-/Audioeffekte getrennt von Lade- und Verbindungsvorgängen. |
+| WindowsIntegration | Spätere Plattformadapter für Windows Shell, Papierkorb und externes Öffnen; ACLs und Plattformfehler über Provider/Anwendungsdienste. |
+| DataScan | Asynchrone Suche, Filter, Sortierung und Ergebnisnavigation über Provider-Verträge. |
+| DataInspect | Metadaten und Vorschauadapter; Ressourcen begrenzen, keine automatische Ausführung. |
+| DataRecycler | Lösch- und Wiederherstellungsaufträge, Operationshistorie und explizit unterstützte Undo-Aktionen. |
+| DataCompressor | Archivoperationen als validierte Aufträge; sichere Extraktion innerhalb der Zielwurzel. |
+| Spatial Memory | Stabile Layout-Schlüssel je Host/Verzeichnis/Eintrag und persönliche Layoutdaten, unabhängig von Dateioperationen. |
+| Settings | Komfort, Eingabe, Darstellung, Lokalisierung; keine geheimen Daten oder persönliche Pfade in versionierter Konfiguration. |
+
+Transferwarteschlange und Operationskoordination sind Anwendungslogik: Quelle/Ziel validieren, Konflikte auflösen, Fortschritt und Ergebnis trennen. Operationen dürfen auch bei Raumwechsel weiterlaufen. Die Unity-Präsentation hält keine exklusiven Dateihandles und löscht keine Quelldaten. Lebensdauer von Aufträgen ist unabhängig von der aktuellen Raumansicht.
+
+Phase 0B benötigt lediglich Core, simulierten Provider und passende EditMode-Tests; keine leeren Assemblies für sämtliche späteren Module. Provider-Verträge zuerst für Host- und Verzeichnisabfragen definieren und testen; Operationsverträge entsprechend konkretem Bedarf ergänzen. IDs, Fehlerfälle und Abbruch dürfen in der Simulation reproduzierbar sein. Die UI-/XR-Implementierung folgt ab Phase 1.
