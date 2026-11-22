@@ -8,6 +8,12 @@ Die Modellnamen Astra, Sol, Terra und Luna bezeichnen die ursprünglich vereinba
 
 Phasen sind keine einzelnen Sitzungen. Pakete auf einen klaren überprüfbaren Zwischenstand begrenzen. Bei etwa 25 % verbleibendem angezeigten Kontingent keine größeren neuen Aufgaben beginnen; Tests, Dokumentation und Übergabe priorisieren. Keine parallelen Subagenten ohne Freigabe. Modellwechsel setzen ein gemeinsames Kontingent nicht zurück. Paketanzahlen sind Schätzungen, keine Zeitvorgaben.
 
+## Beschlossene räumliche Bedienkonzepte (Planung)
+
+Die mit dem Projektverantwortlichen abgestimmten Konzepte **Data Gallery**, **AlphaShelves und Kompaktmodus**, **Progressive DataExpand** (dauerhaft geöffnete Miniatur nach Loslassen), **DataCollapse**, **Spatial Reset**, **DataSelect**, **Action Wheel** und **Spatial Atlas** sind in [docs/SPATIAL_INTERACTION_SPEC.md](docs/SPATIAL_INTERACTION_SPEC.md) konkretisiert. Sie sind **noch nicht implementiert** und ändern **keine Ticketnummern, Phasen oder Freigaben**.
+
+Geplante Zuordnung: NG-010 (Interaktions- und Auswahlgrundlage); NG-015–NG-021 (Kisten, Miniaturen, geordnete Regalräume, Reset, Spatial Memory, alternative Navigation); NG-038/041 (DataBag/Mehrfachauswahl); NG-057/061/064 (Suche, vollständige Sortierung, Navigation/Atlas); NG-083/084 (HUD/Action Wheel, persistente Layouts/globaler Reset). Die einfache alphabetische Anordnung in Phase 2 greift der vollständigen Sortierfunktion NG-061 nicht vor. Datenoperationen bleiben ihren späteren Sicherheitsphasen vorbehalten.
+
 ## Phase 0 – Arbeitspakete
 
 | Paket | Tickets | Modellrolle | Umfang |
