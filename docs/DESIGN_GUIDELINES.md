@@ -30,3 +30,14 @@ Produktname NeuroGrid, Untertitel Immersive File System, Hauptclaim **Don't brow
 Dateitypen durch Form/Symbol und Farbe unterscheidbar machen. Größen können Datenmengen logarithmisch und begrenzt symbolisieren; unbekannte Größen neutral markieren. Keine rekursive Größenberechnung nur für die initiale Darstellung. Gesperrte Bereiche mit Warnsymbol und Beschriftung kennzeichnen. Holografische Pfadleiste, Kontextmenüs und Werkzeuge bleiben funktional und erfassen keine unbeabsichtigten Aktionen.
 
 Warp nur bei Hostwechsel; lokale Ordnerwechsel per Expand/Collapse. Seitliches DataFlow-Diorama standardmäßig außerhalb des zentralen Sichtfelds, mit klaren Quell-/Zielbezeichnungen, messbarem Fortschritt und Transferstatistiken. Stabile räumliche Bezugspunkte, dosierte Bloom-/Partikeleffekte und lesbare Texte haben Vorrang vor dekorativer Komplexität. Die Referenz ist kein pixelgenauer UI-Entwurf; vereinfachte frühe Prototypen sind zulässig.
+
+## Geordnete Data Gallery und Interaktionen (Konzept)
+
+- **Verzeichniskisten** stehen in einem eigenen, gut sichtbaren Bereich. Ihre cyanfarbene Außenseite zeigt dauerhaft den Namen; weitere bekannte Metadaten und die aktuelle Ansicht erscheinen bei Annäherung oder Auswahl.
+- **AlphaShelves** sind niedrige, holografische Datei-Regalmodule nach Anfangsbuchstaben, mit Direktzugriff und nachladbaren Sektoren. **Kompaktmodus** zeigt mehr Symbole, Detailinformationen erst bei Bedarf. Keine überlangen Hochregale und keine lineare Raumvergrößerung mit der Eintragszahl.
+- **Progressive DataExpand** zeigt beim ersten Öffnen nur Kisten und Regalgruppen als vereinfachte Miniatur. Beim Loslassen bleibt sie geöffnet; bewusstes weiteres Aufziehen führt in den begehbaren Raum. Keine künstliche Skalierung/Kamerafahrt.
+- **Spatial Reset** ordnet Objekte und offene Miniaturen zurück, verändert aber weder Sortierung noch markierte Einträge oder echte Dateisystemdaten. Der Raum-Reset ist über das Hand-HUD mit maximal zwei Aktionen erreichbar.
+- **DataSelect** markiert Einzelobjekte, mehrere Einträge und Regalgruppen. Auswahlkennzeichen müssen auch im Kompaktmodus lesbar sein; Markieren löst keine Operation aus.
+- Ein kontextuelles **Action Wheel** ergänzt das reguläre Hand-HUD, und ein einblendbarer **Spatial Atlas** zeigt den aktuellen Navigationszweig. Beide bleiben auch einhändig/mit Laserpointer bedienbar und verdecken nicht dauerhaft die Sicht.
+
+Alle Details und Ticketzuordnungen: [Spatial Interaction Specification](SPATIAL_INTERACTION_SPEC.md). Dieser Abschnitt ist Planungsstand, nicht Implementierungs- oder Abnahmenachweis.
