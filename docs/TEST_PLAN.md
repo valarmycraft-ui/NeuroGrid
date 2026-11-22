@@ -7,6 +7,17 @@
 - Mit Git prüfen, dass Quell- und Projektdateien einschließlich `.meta`, Lockdatei und Designreferenz aufgenommen werden können und generierte Ordner sowie IDE-Projektdateien ausgenommen sind. Commit und Branch anhand von Git-Referenzen verifizieren oder die Blockade protokollieren.
 - Den vom Projektverantwortlichen bestätigten Unity-CLI-Zugang und das Ergebnis des höchstens einmaligen Sandbox-Versuchs getrennt erfassen. Für diese Dokumentationsphase sind Build-, EditMode-, PlayMode- und Headset-Tests nicht vorgesehen.
 
+## Phase 0B · Unity-Grundkonfiguration und Provider-Vertrag
+
+`SimulatedFileSystemProviderTests` enthält 18 EditMode-Testfälle. Sie prüfen Hostliste und Wurzeln, direkte Verzeichnisinhalte, vier verschachtelte Ebenen, Elternabfragen, leere Verzeichnisse, Eintragsarten, doppelte Dateinamen, Unicode und optionale Metadaten. Fehlerfälle prüfen, wie der Provider ungültige oder fremde Referenzen, verweigerten Zugriff, einen Offline-Host und einen bereits abgebrochenen Token behandelt. Die Fixture liegt vollständig im Arbeitsspeicher.
+
+### Manuelle Prüfung im laufenden Unity-Editor
+
+1. Im bereits geöffneten Projekt `C:\Unity\NeuroGrid` die Editorversion 6000.0.62f1 prüfen. Falls Änderungen noch nicht sichtbar sind, `Assets > Refresh` wählen. Den Import und die Skriptkompilierung abwarten und die Console auf Compiler- und Assembly-Fehler prüfen.
+2. Unter `File > Build Profiles` das Windows-Profil und die x86-64-Architektur kontrollieren. In der Build-Szenenliste muss `Assets/Scenes/SampleScene.unity` aktiviert sein. Unter `Edit > Project Settings > Player` den Produktnamen `NeuroGrid` und die Version `0.0.1` kontrollieren. Für diese Prüfung genügt die Konfigurationsansicht.
+3. `Window > General > Test Runner` öffnen und den Reiter `EditMode` wählen. Die Gruppe `NeuroGrid.Tests.EditMode` auswählen und `Run Selected` anklicken. Der erwartete Umfang sind 18 Tests in `SimulatedFileSystemProviderTests`.
+4. Editorversion, Zielprofil, Ergebnis der Kompilierung sowie Anzahl bestandener, fehlgeschlagener und übersprungener Tests festhalten. Bei Fehlern Testname und erste zugehörige Konsolenmeldung protokollieren.
+
 ## Geplante Implementierungsprüfungen
 
 | Umgebung | Szenario | Erwartung |

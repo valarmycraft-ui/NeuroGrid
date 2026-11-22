@@ -39,6 +39,20 @@ Eintragsreferenzen identifizieren Provider, Host und Eintrag. Anzeigenamen, norm
 
 Provider bieten asynchrone Host- und Verzeichnisabfragen sowie später die Ausführung von Operationen an. Abfragen und Transfers unterstützen Abbruch. Provider übersetzen erwartete Zugriffs-, Konflikt- und Verfügbarkeitsfehler in strukturierte Ergebnisse. Datei-I/O darf den Unity-Main-Thread nicht blockieren. Die Unity-Präsentation übernimmt Ergebnisse und verändert Unity-Objekte auf dem Main-Thread.
 
+### Umsetzung in Phase 0B
+
+| Assembly | Abhängigkeiten |
+| --- | --- |
+| NeuroGrid.Core | .NET-Basisbibliotheken. Unity-Engine- und automatische Plugin-Referenzen sind deaktiviert. |
+| NeuroGrid.FileSystem.Simulated | NeuroGrid.Core und .NET-Basisbibliotheken. Unity-Engine- und automatische Plugin-Referenzen sind deaktiviert. |
+| NeuroGrid.Tests.EditMode | NeuroGrid.Core, NeuroGrid.FileSystem.Simulated, UnityEngine.TestRunner, UnityEditor.TestRunner und die NUnit-Bibliothek des Test Frameworks. Auf den Editor beschränkt. |
+
+`HostId` enthält die Provider- und Host-ID. `HostInfo` ergänzt Anzeigename und Verfügbarkeit. `EntryReference` ist die Basis für `DirectoryReference` und `FileReference`. Referenzen enthalten Host, Eintrags-ID und `FileSystemEntryKind`. `FileSystemEntry` ergänzt Anzeigename, logischen Pfad, Elternreferenz und optionale Metadaten. `null` steht bei Größe oder Änderungszeitpunkt für unbekannt oder nicht zutreffend. `0` steht bei der Dateigröße für eine bekannte Länge von null Byte. `DirectoryContents` liefert einen schreibgeschützten Schnappschuss der direkten Einträge.
+
+`IFileSystemProvider` bietet `GetHostsAsync`, `GetRootAsync`, `GetDirectoryContentsAsync`, `GetEntryAsync` und `GetParentAsync`. Jede Methode akzeptiert einen `CancellationToken` und liefert `ProviderResult<T>` mit `ProviderStatus`. Ein bereits abgebrochener Token hat Vorrang und ergibt `Cancelled`. Die erfolgreiche Abfrage liefert einen Wert, beim leeren Verzeichnis eine leere Liste. Eine Elternabfrage am Stamm liefert `NoParent`. Unbekannte Hosts, fehlende Einträge oder eine unpassende Referenzart ergeben `NotFound`. Die Hostliste enthält auch nicht verfügbare Hosts. Abfragen für diese Hosts liefern `HostUnavailable`.
+
+`SimulatedFileSystemProvider` greift über im Speicher aufgebaute Indizes auf `SimulatedFileSystemFixture` zu. Die Abfragen lösen Provider-, Host- und Eintrags-ID auf und liefern bereits abgeschlossene Tasks. Verzeichnisabfragen lesen ausschließlich den vorbereiteten Index der direkten Kinder. Logische Pfade sind Anzeigedaten. Das geschützte Verzeichnis erscheint in der Liste seines Elternverzeichnisses. Direkte Abfragen zu diesem Verzeichnis ergeben `AccessDenied`. Die Fixture lässt sich durch erneutes Erzeugen des Providers mit denselben IDs und Metadaten laden.
+
 ## Zustandsübergänge
 
 - **Navigation.** Der bisherige Raum bleibt aktiv, während der Provider Einträge liefert und FractalRooms das Ziel vorbereitet. Nur die zuletzt gültige Anfrage darf den neuen Raum und die Rückkehrhistorie übernehmen. Fehler, Abbruch und verspätete Ergebnisse lassen den bestätigten Zustand intakt.
@@ -51,12 +65,12 @@ Provider bieten asynchrone Host- und Verzeichnisabfragen sowie später die Ausf�
 Assets/
   Scenes/                         # vorhandene SampleScene
   Settings/                       # vorhandene Unity- und URP-Assets
-  NeuroGrid/                      # geplant
+  NeuroGrid/
     Core/
     FileSystem/Simulated/
-    Presentation/
+    Presentation/                 # geplant
     Tests/EditMode/
-    Tests/PlayMode/
+    Tests/PlayMode/               # geplant
 Packages/
 ProjectSettings/
 docs/

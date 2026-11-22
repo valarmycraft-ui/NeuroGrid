@@ -1,0 +1,15 @@
+{
+    "name": "NeuroGrid.Tests.EditMode",
+    "rootNamespace": "NeuroGrid.Tests.EditMode",
+    "references": [
+        "NeuroGrid.Core",
+        "NeuroGrid.FileSystem.Simulated",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": ["Editor"],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

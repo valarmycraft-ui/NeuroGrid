@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="18" result="Passed" total="18" passed="18" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0,2260949">
+  <test-suite type="TestSuite" id="1030" name="NeuroGrid" fullname="NeuroGrid" runstate="Runnable" testcasecount="18" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.226095" total="18" passed="18" failed="0" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <test-suite type="Assembly" id="1021" name="NeuroGrid.Tests.EditMode.dll" fullname="C:/Unity/NeuroGrid/Library/ScriptAssemblies/NeuroGrid.Tests.EditMode.dll" runstate="Runnable" testcasecount="18" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.212778" total="18" passed="18" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="32220" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <test-suite type="TestSuite" id="1022" name="NeuroGrid" fullname="NeuroGrid" runstate="Runnable" testcasecount="18" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.209813" total="18" passed="18" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-suite type="TestSuite" id="1023" name="Tests" fullname="NeuroGrid.Tests" runstate="Runnable" testcasecount="18" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.206916" total="18" passed="18" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-suite type="TestSuite" id="1024" name="EditMode" fullname="NeuroGrid.Tests.EditMode" runstate="Runnable" testcasecount="18" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.204313" total="18" passed="18" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-suite type="TestFixture" id="1001" name="SimulatedFileSystemProviderTests" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" testcasecount="18" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.201561" total="18" passed="18" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1020" name="CancelledTokenTakesPrecedenceAcrossProviderMethods" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.CancelledTokenTakesPrecedenceAcrossProviderMethods" methodname="CancelledTokenTakesPrecedenceAcrossProviderMethods" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="84544597" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.025957" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1012" name="DistinguishesFileAndDirectoryReferences" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.DistinguishesFileAndDirectoryReferences" methodname="DistinguishesFileAndDirectoryReferences" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="371122123" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.014582" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1011" name="EmptyDirectoryReturnsSuccessWithNoChildren" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.EmptyDirectoryReturnsSuccessWithNoChildren" methodname="EmptyDirectoryReturnsSuccessWithNoChildren" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="1491219750" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.007735" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1002" name="ListsLocalAndNetworkHostsIncludingOfflineHost" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.ListsLocalAndNetworkHostsIncludingOfflineHost" methodname="ListsLocalAndNetworkHostsIncludingOfflineHost" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="1797040037" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.010552" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1008" name="NavigatesThroughFourNestedDirectories" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.NavigatesThroughFourNestedDirectories" methodname="NavigatesThroughFourNestedDirectories" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="179197781" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.006837" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1019" name="OfflineHostReturnsUnavailableAcrossLookups" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.OfflineHostReturnsUnavailableAcrossLookups" methodname="OfflineHostReturnsUnavailableAcrossLookups" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="524904913" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.007022" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1016" name="RejectsMissingEntriesAndWrongReferenceKinds" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.RejectsMissingEntriesAndWrongReferenceKinds" methodname="RejectsMissingEntriesAndWrongReferenceKinds" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="1915319089" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.008556" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1017" name="RejectsUnknownAndForeignHosts" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.RejectsUnknownAndForeignHosts" methodname="RejectsUnknownAndForeignHosts" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="434165466" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.007012" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1009" name="ResolvesParentsOfFilesAndDirectories" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.ResolvesParentsOfFilesAndDirectories" methodname="ResolvesParentsOfFilesAndDirectories" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="1429824465" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.006923" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1014" name="ResolvesUnicodeNamesAndPreservesKnownZeroLength" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.ResolvesUnicodeNamesAndPreservesKnownZeroLength" methodname="ResolvesUnicodeNamesAndPreservesKnownZeroLength" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="2112571585" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.010869" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1018" name="RestrictedDirectoryIsListedButCannotBeResolvedOrOpened" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.RestrictedDirectoryIsListedButCannotBeResolvedOrOpened" methodname="RestrictedDirectoryIsListedButCannotBeResolvedOrOpened" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="1310706718" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.007991" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1007" name="ReturnsOnlyDirectDirectoryContents" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.ReturnsOnlyDirectDirectoryContents" methodname="ReturnsOnlyDirectDirectoryContents" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="1467037853" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.007959" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-suite type="ParameterizedMethod" id="1006" name="RootResolvesToTheRequestedHost" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.RootResolvesToTheRequestedHost" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.028662" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+                <properties />
+                <test-case id="1003" name="RootResolvesToTheRequestedHost(&quot;system&quot;,&quot;C:\\&quot;)" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.RootResolvesToTheRequestedHost(&quot;system&quot;,&quot;C:\\&quot;)" methodname="RootResolvesToTheRequestedHost" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="347685008" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.011396" asserts="0">
+                  <properties>
+                    <property name="retryIteration" value="0" />
+                    <property name="repeatIteration" value="0" />
+                  </properties>
+                </test-case>
+                <test-case id="1004" name="RootResolvesToTheRequestedHost(&quot;data&quot;,&quot;D:\\&quot;)" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.RootResolvesToTheRequestedHost(&quot;data&quot;,&quot;D:\\&quot;)" methodname="RootResolvesToTheRequestedHost" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="135688813" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.007554" asserts="0">
+                  <properties>
+                    <property name="retryIteration" value="0" />
+                    <property name="repeatIteration" value="0" />
+                  </properties>
+                </test-case>
+                <test-case id="1005" name="RootResolvesToTheRequestedHost(&quot;nas&quot;,&quot;\\\\NAS\\Freigabe\\&quot;)" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.RootResolvesToTheRequestedHost(&quot;nas&quot;,&quot;\\\\NAS\\Freigabe\\&quot;)" methodname="RootResolvesToTheRequestedHost" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="1784158553" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.005851" asserts="0">
+                  <properties>
+                    <property name="retryIteration" value="0" />
+                    <property name="repeatIteration" value="0" />
+                  </properties>
+                </test-case>
+              </test-suite>
+              <test-case id="1010" name="RootReturnsNoParent" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.RootReturnsNoParent" methodname="RootReturnsNoParent" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="20018547" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.006355" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1013" name="SameNameInDifferentDirectoriesResolvesToDistinctEntries" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.SameNameInDifferentDirectoriesResolvesToDistinctEntries" methodname="SameNameInDifferentDirectoriesResolvesToDistinctEntries" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="48105707" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.007902" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1015" name="UnavailableFileMetadataIsNull" fullname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests.UnavailableFileMetadataIsNull" methodname="UnavailableFileMetadataIsNull" classname="NeuroGrid.Tests.EditMode.SimulatedFileSystemProviderTests" runstate="Runnable" seed="1396378867" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.007512" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+                <output><![CDATA[Saving results to: C:/Users/grego/AppData/LocalLow/DefaultCompany/NeuroGrid\TestResults.xml
+]]></output>
+              </test-case>
+            </test-suite>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>
