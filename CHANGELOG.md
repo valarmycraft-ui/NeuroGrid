@@ -4,6 +4,7 @@
 
 - Interner technischer Meilenstein freigegeben. Editor- und Batchlauf bestätigten jeweils 18 bestandene EditMode-Tests und einen erfolgreichen Windows-x86-64-Build. Beide Builds zeigten 186 bekannte Warnungen. MXC unterstützt den lokalen Git- und Editor-Workflow. Der erfolgreiche Batchlauf nutzte wegen des Lizenz-IPC-Timeouts eine separate Freigabe.
 - Personenbezogene lokale Pfade aus dem archivierten Phase-0B-Testbericht entfernt.
+- NG-001 abgeschlossen. Die Erstübertragung von `main` und `develop` in das private GitHub-Repository wurde anhand der Remote-Referenzen verifiziert.
 
 - Phase 0C · NG-006 abgeschlossen. 18 EditMode-Tests im Batchmode bestanden, Windows-x86-64-Build 0.0.1 erfolgreich verifiziert, SampleScene im Editor-Build manuell abgenommen und Build-Warnungen dokumentiert.
 - Phase 0C · NG-006: PowerShell-Automatisierung für EditMode-Tests und Windows-x86-64-Builds im laufenden Editor oder im Batchmode ergänzt. MXC- und Feature-Branch-Workflow dokumentiert.

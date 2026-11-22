@@ -24,7 +24,7 @@ Das private GitHub-Repository und die erste Synchronisierung gehören zu NG-001.
 
 | Ticket | Aufgabe |
 | --- | --- |
-| NG-001 | GitHub-Repository und Projektstruktur |
+| NG-001 | GitHub-Repository und Projektstruktur · Abgeschlossen |
 | NG-002 | Unity und URP · Abgeschlossen |
 | NG-003 | Modulare Softwarearchitektur |
 | NG-004 | Testumgebung und simuliertes Dateisystem · Abgeschlossen |

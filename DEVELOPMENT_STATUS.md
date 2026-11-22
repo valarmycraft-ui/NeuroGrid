@@ -14,7 +14,7 @@ Stand 22. November 2026 · Phase 0C · Foundation-Abnahme abgeschlossen
 
 | Ticket | Stand | Nachweis / offen |
 | --- | --- | --- |
-| NG-001 | Synchronisierung offen | Privates GitHub-Repository vorhanden. `origin` ist eingerichtet, die erste Referenzprüfung ergab ein leeres Repository. |
+| NG-001 | Abgeschlossen | Privates GitHub-Repository als `origin` eingerichtet. Die erste Synchronisierung von `main` und `develop` wurde per Remote-Referenzprüfung bestätigt. |
 | NG-002 | Abgeschlossen | Windows x86-64, PC-URP, Produktname, Version 0.0.1, aktivierte SampleScene und erfolgreiche Skriptkompilierung im laufenden Editor geprüft. |
 | NG-003 | Konzeption abgeschlossen | Architektur dokumentiert und geprüft. |
 | NG-004 | Abgeschlossen | 18 von 18 EditMode-Tests im Unity-Editor bestanden. Der Provider arbeitet mit einer In-Memory-Fixture. |
@@ -47,4 +47,4 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 
 ## Nächster Schritt
 
-Die technische Abnahme von 0.0.1 ist abgeschlossen. Der Projektverantwortliche hat den internen Foundation-Release freigegeben. Phase 1A erfordert einen eigenen Auftrag.
+Die Foundation-Tickets NG-001 bis NG-006 sind abgeschlossen. 0.0.1 ist technisch abgenommen und als interner Meilenstein freigegeben. Phase 1A erfordert einen eigenen Auftrag.
