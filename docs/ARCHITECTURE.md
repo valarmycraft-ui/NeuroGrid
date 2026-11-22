@@ -100,3 +100,9 @@ Phase 0B benötigt lediglich Core, simulierten Provider und passende EditMode-Te
 ## PCVR-Einstieg in NG-007
 
 `Assets/NeuroGrid/Scenes/XRTestScene.unity` enthält einen XR Origin aus XR Core Utilities, einen Bodenoffset und eine Kamera mit dem Tracked Pose Driver aus dem Input System. Die Input-Bindings beziehen Position, Rotation und Trackingzustand direkt vom HMD. `NeuroGrid.XR` kapselt den Desktop-Start und die einmalige Übergabe der Kamera an Unitys Tracking. Core und Dateisystem-Provider bleiben davon unabhängig. XR Plug-in Management startet den OpenXR-Loader für Windows. SteamVR stellt die Laufzeit systemseitig bereit. Die technischen Einstellungen stehen in der [PCVR-Einrichtung](PCVR_SETUP.md).
+
+## Controller und Persona in Phase 1B
+
+`NeuroGrid.XR` enthält die Unity-Adapter für Eingabe und Darstellung. `ControllerInput` löst die Controls aus der zugehörigen Input Action Map auf und liefert einen unveränderlichen `ControllerState` je Hand. `ControllerAnchor` aktualisiert die lokale Grip-Pose im Trackingraum und schaltet den getrackten Teil der Hierarchie abhängig von der Trackingqualität frei. `ControllerDiagnostics` liest denselben Zustand für ein ausblendbares World-Space-Panel.
+
+`CybergloveDriver` übergibt die analogen Werte und die Zeigegeste an die separat testbare Poseberechnung `HandPose`. `CybergloveVisual` setzt die Pose an den Gelenken und Leuchtflächen des jeweiligen Prefabs um. Die Darstellung kann durch ein für dieselbe Grip-Pose ausgerichtetes Modell mit passenden Gelenkbindungen ausgetauscht werden. `NeuroGrid.Core` und der simulierte Provider kennen weiterhin keine XR-Typen. Die [Controller-Dokumentation](CONTROLLER_INPUT.md) beschreibt die Bindings und Modellachsen.

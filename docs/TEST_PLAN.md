@@ -27,6 +27,14 @@ Die automatisierten Aufrufe und Protokollpfade stehen im [Build-Leitfaden](BUILD
 - Die 18 bestehenden EditMode-Tests ausführen. Den Windows-x86-64-Player der Vorabversion bauen, OpenXR-Laufzeitdateien und Einstiegsszene prüfen und Warnungen mit 0.0.1 vergleichen.
 - Die physische Quest-3-Abnahme umfasst SteamVR-Verbindung, Stereo in beiden Augen, Kopfrotation und Positionsverfolgung, Bodenhöhe und Maßstab, ruhige Kamera und reguläres Beenden. Bildrate, Framezeiten und Reprojektion auf Referenzhardware erfassen. Die Schritte stehen in der [PCVR-Einrichtung](PCVR_SETUP.md).
 
+## Phase 1B · Quest-Controller und Cyberhandschuhe
+
+- Die Standalone-Validation im laufenden Editor auswerten. Beide OpenXR-Profile, separate Maps und unskalierte Controller-Anker unter dem Floor-Offset der XR-Testszene prüfen.
+- Den bestehenden EditMode-Lauf um synthetische Geräte für beide Profil-Layouts ergänzen. Mapping von Trigger, Grip, Stick, Klick und Tasten, Handunabhängigkeit, Option für das linke Menü, gültige lokale Pose, Trackingverlust und Wiederverbindung prüfen.
+- Analoge Fingerposen, unabhängige Animation und Grip-Ausrichtung der Prefabs ohne Hardware prüfen. Eine Vorschau mit unterschiedlichen Eingaben für beide Hände rendern. Die Diagnose ohne Gerät auf Ein- und Ausblenden sowie lesbare Statuswerte prüfen.
+- Den x86-64-Player `0.1.0-alpha.2` mit der bestehenden Build-Automatisierung bauen. Artefaktgrößen, XR-Plugins, Startszene, Build-Warnungen und horizontalen Desktop-Start ohne sichtbare Hände prüfen.
+- Die physische Abnahme mit Quest 3 und SteamVR gemäß [Controller-Checkliste](CONTROLLER_INPUT.md#physische-abnahme) durchführen. Das lokale Controller-Layout, die Menüverfügbarkeit, die Modellpassung und SteamVR-Framezeiten protokollieren.
+
 ## Geplante Implementierungsprüfungen
 
 | Umgebung | Szenario | Erwartung |

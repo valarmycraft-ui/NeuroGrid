@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Phase 1A · NG-007 abgeschlossen
+Phase 1B · NG-008 und NG-009 in Abnahme
 
 ## Projektbasis
 
@@ -21,6 +21,8 @@ Phase 1A · NG-007 abgeschlossen
 | NG-005 | Abgeschlossen | Überarbeitetes Konzept und vollständige Roadmap in `9ac8eb4` übernommen. |
 | NG-006 | Abgeschlossen | Editor- und Batch-Automatisierung erfolgreich. Windows-x86-64-Player verifiziert und SampleScene im Editor-Build manuell abgenommen. |
 | NG-007 | Abgeschlossen | Der Projektverantwortliche hat den korrigierten Build mit Quest 3 und SteamVR sowie den Desktop-Start ohne HMD manuell abgenommen. |
+| NG-008 | In Abnahme | Getrennte Action Maps, Grip-Pose-Anker und Laufzeitdiagnose sind implementiert. Die Quest-3-Eingaben sind im Headset zu prüfen. |
+| NG-009 | In Abnahme | Animierte Cyberhandschuh-Prefabs sind in der XR-Testszene eingebunden. Ausrichtung, Eingabefeedback und VR-Performance sind im Headset zu prüfen. |
 
 ## Implementierung
 
@@ -33,6 +35,16 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 - MXC ist aktiv. Das Berechtigungsprofil `neurogrid` ermöglicht lokale Git-Lese- und Schreibzugriffe aus Codex sowie die lokale Unity-CLI-Kommunikation. Staging, Commit und Branchoperationen sind bestätigt. Git benötigt hier keine `safe.directory`-Ausnahme.
 - Die Unity-CLI **1.0.1** erreicht den laufenden Editor. `unity status` kann beim Erfassen anderer lokaler Editorprozesse unvollständig sein. Aufrufe und Ausgabeorte stehen im [Build-Leitfaden](docs/BUILD_GUIDE.md).
 - Lokale Aufträge beginnen auf einem Feature-Branch von `develop`. Phase 0C wurde per Fast-Forward in `develop` integriert. Merges, Pushes und Release-Freigaben erfolgen nach ausdrücklicher Zustimmung. Der GitHub-Workflow steht in der [README](README.md).
+
+## Verifikation Phase 1B
+
+- NG-008 wurde im laufenden Unity-Editor kompiliert und mit 28 bestandenen EditMode-Tests gesichert. Die fünf neuen Fälle prüfen Mapping und Trennung auf synthetischen Touch- und Touch-Plus-Geräten, unvollständige Pose, Trackingverlust, Wiederverbindung und lokale Ankertransformation.
+- NG-009 ergänzt vier EditMode-Tests für Ruhepose und Zeigegeste, analoge Fingerkrümmung und Faust, zeitabhängige Glättung sowie die Ausrichtung und getrennte Animation der Szenen-Prefabs. Die Unity-Vorschau zeigt beide Modelle mit den erwarteten Cyan- und Gold-Akzenten.
+- Die Standalone-OpenXR-Validation meldet 0 Fehler und die zwei bisherigen optionalen Hinweise zu PoseControl und StickControl. Die Controller verwenden getrennte Pose-Controls und lesen den Stick als Vector2. Unity bietet beide Migrationen über die Project Validation an. Die bestehende Projektkonfiguration bleibt für diese Hinweise bestehen.
+- SteamVR/OpenXR 2.19.4 meldete lokal keine Unterstützung für `XR_META_touch_controller_plus`. Das optionale Plus-Profil ist in Unity aktiviert. Das Oculus-Touch-Profil ist als kompatibler Pfad verfügbar. Welches Eingabelayout SteamVR mit der verbundenen Quest 3 verwendet, wird bei der physischen Abnahme geprüft.
+- Der Windows-Player zeigte beim Desktop-Start die horizontal ausgerichtete Kamera und die XR-Testszene ohne sichtbare Handschuhe. SteamVR meldete beim XR-Start ohne HMD nativ `XR_ERROR_FORM_FACTOR_UNAVAILABLE`. Im Player-Log erschienen keine verwalteten Exceptions der Controller- oder Handschuh-Komponenten. Die Diagnose ließ sich mit synthetischen Tastaturereignissen im laufenden Editor ein- und ausblenden.
+- Der vollständige Editor-Build von `0.1.0-alpha.2` meldete 0 Fehler und 188 Warnungen. Anzahl und Kategorien entsprechen `alpha.1` mit 185 Sentis-Shaderwarnungen, einer App-UI-Warnung und zwei optionalen OpenXR-Hinweisen. Der abschließende inkrementelle Lauf nach einer Korrektur der Diagnosebeschriftung meldete 32 von 32 bestandene EditMode-Tests, 0 Build-Fehler und die 3 bekannten App-UI-/OpenXR-Warnungen. Unity meldete 13,993 Sekunden Buildzeit.
+- `Builds/Windows/0.1.0-alpha.2/NeuroGrid.exe` startet die `XRTestScene`. Die 197 BuildReport-Dateien stimmen in Anzahl und Größe. EXE, UnityPlayer, OpenXR-Loader und UnityOpenXR sind AMD64. Der Ausgabeordner enthält insgesamt 112.070.186 Byte. Die Logs und EditMode-Einzelergebnisse liegen unter `BuildLogs/0.1.0-alpha.2/cd666cc1ac9d4330b5c3b523325b69e7/` und `TestResults/0.1.0-alpha.2/cd666cc1ac9d4330b5c3b523325b69e7/`. Die [Controller-Dokumentation](docs/CONTROLLER_INPUT.md) enthält die Headset-Prüfschritte.
 
 ## Verifikation von NG-007
 
@@ -64,4 +76,4 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 
 ## Nächster Schritt
 
-Quantitative Performance-Messungen stehen aus. NG-008 erfordert einen eigenen Auftrag.
+Als Nächstes folgt die physische Abnahme von NG-008 und NG-009 mit Quest 3 und SteamVR, einschließlich Framezeiten und Reprojektion. NG-010 beginnt erst nach eigenem Auftrag.

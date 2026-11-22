@@ -56,9 +56,9 @@ namespace NeuroGrid.XR
         }
 
         private static string Format(string label, ControllerState state) =>
-            $"{label}   Verbunden {YesNo(state.Connected)}   Tracking {(state.TrackingValid ? "g?ltig" : "ung?ltig")}\n" +
+            $"{label}   Verbunden {YesNo(state.Connected)}   Tracking {(state.TrackingValid ? "gültig" : "ungültig")}\n" +
             $"Trigger {state.Trigger:F2}   Grip {state.Grip:F2}   Stick {state.Thumbstick.x:F2} / {state.Thumbstick.y:F2}\n" +
-            $"Prim?r {YesNo(state.PrimaryButton)}   Sekund?r {YesNo(state.SecondaryButton)}   Stick-Klick {YesNo(state.ThumbstickClick)}";
+            $"Primär {YesNo(state.PrimaryButton)}   Sekundär {YesNo(state.SecondaryButton)}   Stick-Klick {YesNo(state.ThumbstickClick)}";
 
         private static string YesNo(bool value) => value ? "Ja" : "Nein";
     }

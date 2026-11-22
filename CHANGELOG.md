@@ -1,5 +1,10 @@
 # Änderungsprotokoll
 
+## 0.1.0-alpha.2 · Entwicklung
+
+- NG-008 ergänzt getrennte Quest-Controller-Eingaben, zwei Grip-Pose-Anker und eine einblendbare Diagnose in der XR-Testszene. Standalone verwendet Oculus Touch und bei Runtime-Unterstützung das optionale Touch-Plus-Profil.
+- NG-009 ergänzt modulare Cyberhandschuh-Prefabs, analog animierte Finger und dezentes Eingabefeedback. Beide Tickets bleiben bis zur physischen Quest-3-Abnahme in Abnahme.
+
 ## 0.1.0-alpha.1 · Entwicklung
 
 - NG-007 abgeschlossen. Quest 3 mit SteamVR und der korrigierte Desktop-Fallback ohne Headset wurden manuell abgenommen. Raster-Aliasing bleibt NG-013 zugeordnet.
