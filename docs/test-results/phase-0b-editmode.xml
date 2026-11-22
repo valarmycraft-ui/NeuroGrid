@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Anonymisiert: Lokale Pfadangaben wurden durch relative Pfade und Platzhalter ersetzt. -->
 <test-run id="2" testcasecount="18" result="Passed" total="18" passed="18" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0,2260949">
   <test-suite type="TestSuite" id="1030" name="NeuroGrid" fullname="NeuroGrid" runstate="Runnable" testcasecount="18" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.226095" total="18" passed="18" failed="0" inconclusive="0" skipped="0" asserts="0">
     <properties>
       <property name="platform" value="EditMode" />
     </properties>
-    <test-suite type="Assembly" id="1021" name="NeuroGrid.Tests.EditMode.dll" fullname="C:/Unity/NeuroGrid/Library/ScriptAssemblies/NeuroGrid.Tests.EditMode.dll" runstate="Runnable" testcasecount="18" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.212778" total="18" passed="18" failed="0" inconclusive="0" skipped="0" asserts="0">
+    <test-suite type="Assembly" id="1021" name="NeuroGrid.Tests.EditMode.dll" fullname="./Library/ScriptAssemblies/NeuroGrid.Tests.EditMode.dll" runstate="Runnable" testcasecount="18" result="Passed" start-time="2026-11-22 06:53:18Z" end-time="2026-11-22 06:53:18Z" duration="0.212778" total="18" passed="18" failed="0" inconclusive="0" skipped="0" asserts="0">
       <properties>
         <property name="_PID" value="32220" />
         <property name="_APPDOMAIN" value="Unity Child Domain" />
@@ -129,7 +130,7 @@
                   <property name="retryIteration" value="0" />
                   <property name="repeatIteration" value="0" />
                 </properties>
-                <output><![CDATA[Saving results to: C:/Users/grego/AppData/LocalLow/DefaultCompany/NeuroGrid\TestResults.xml
+                <output><![CDATA[Saving results to: %USERPROFILE%/AppData/LocalLow/DefaultCompany/NeuroGrid\TestResults.xml
 ]]></output>
               </test-case>
             </test-suite>

@@ -14,7 +14,7 @@ Stand 22. November 2026 · Phase 0C · Foundation-Abnahme abgeschlossen
 
 | Ticket | Stand | Nachweis / offen |
 | --- | --- | --- |
-| NG-001 | Teilweise abgeschlossen | Lokaler Erstcommit und develop vorhanden. GitHub-Repository, Remote und Push noch nicht freigegeben. |
+| NG-001 | Synchronisierung offen | Privates GitHub-Repository vorhanden. `origin` ist eingerichtet, die erste Referenzprüfung ergab ein leeres Repository. |
 | NG-002 | Abgeschlossen | Windows x86-64, PC-URP, Produktname, Version 0.0.1, aktivierte SampleScene und erfolgreiche Skriptkompilierung im laufenden Editor geprüft. |
 | NG-003 | Konzeption abgeschlossen | Architektur dokumentiert und geprüft. |
 | NG-004 | Abgeschlossen | 18 von 18 EditMode-Tests im Unity-Editor bestanden. Der Provider arbeitet mit einer In-Memory-Fixture. |
@@ -31,7 +31,7 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 
 - MXC ist aktiv. Das Berechtigungsprofil `neurogrid` ermöglicht lokale Git-Lese- und Schreibzugriffe aus Codex sowie die lokale Unity-CLI-Kommunikation. Staging, Commit und Branchoperationen sind bestätigt. Git benötigt hier keine `safe.directory`-Ausnahme.
 - Die Unity-CLI **1.0.1** erreicht den laufenden Editor auf Port 7801. `unity status` kann beim Erfassen anderer lokaler Editorprozesse unvollständig sein. Aufrufe und Ausgabeorte stehen im [Build-Leitfaden](docs/BUILD_GUIDE.md).
-- Lokale Aufträge beginnen auf einem Feature-Branch von `develop`. Phase 0C läuft auf `feature/ng-006-build-automation` ab `9a8a85d`. Merges, Remote-Einrichtung, Pushes und Release-Freigaben bleiben separat freizugeben.
+- Lokale Aufträge beginnen auf einem Feature-Branch von `develop`. Phase 0C wurde per Fast-Forward in `develop` integriert. Merges, Pushes und Release-Freigaben erfolgen nach ausdrücklicher Zustimmung. Der GitHub-Workflow steht in der [README](README.md).
 
 ## Verifikation
 
@@ -47,4 +47,4 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 
 ## Nächster Schritt
 
-Die technische Abnahme von 0.0.1 ist abgeschlossen. Merge und Release bleiben ausdrücklich freizugeben. Phase 1A erfordert einen eigenen Auftrag. Die GitHub-Einrichtung bleibt als Teil von NG-001 offen.
+Die technische Abnahme von 0.0.1 ist abgeschlossen. Der Projektverantwortliche hat den internen Foundation-Release freigegeben. Phase 1A erfordert einen eigenen Auftrag.

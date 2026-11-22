@@ -40,17 +40,11 @@ Zielumgebung ist Windows 11 x86-64 mit SteamVR und Meta Quest 3 als PCVR-Headset
 
 Lokale Entwicklungsaufträge laufen auf Feature-Branches von `develop`. Das MXC-Profil `neurogrid` unterstützt lokale Git-Commits und die Verbindung der Unity-CLI zum laufenden Editor.
 
-## Spätere GitHub-Einrichtung
+## GitHub und Foundation 0.0.1
 
-Sobald der Projektverantwortliche GitHub freigibt, ein leeres privates Repository anlegen und den vorgesehenen Zugriff prüfen. Vor dem ersten Push den lokalen Commit auf vertrauliche Dateien und verteilbare Assets prüfen. Bei künftig großen Binärdateien vor deren Aufnahme entscheiden, ob Git LFS eingerichtet wird.
+`origin` verweist auf das [private NeuroGrid-Repository](https://github.com/valarmycraft-ui/NeuroGrid). `main` enthält die freigegebenen Stände, `develop` den integrierten Entwicklungsstand. Änderungen für freigegebene Arbeitspakete entstehen auf Feature-Branches von `develop`. Für freigegebene Integrationen auf GitHub Pull Requests mit Review und den vorhandenen Prüfungen verwenden. Vor einem Push den Inhalt auf vertrauliche Dateien und generierte Ausgaben prüfen.
 
-```powershell
-git remote add origin <GitHub-Repository-URL>
-git push -u origin main
-git push -u origin develop
-```
-
-Die Platzhalter-URL durch die freigegebene HTTPS- oder SSH-Adresse ersetzen. Falls `origin` schon existiert, zuerst dessen Ziel prüfen. Auf GitHub `main` als Standardbranch verwenden und Änderungen über Pull Requests mit Review und den jeweils vorhandenen Prüfungen integrieren. Eine öffentliche Freigabe setzt eine gesonderte Entscheidung über Sichtbarkeit und Lizenz voraus.
+0.0.1 ist der interne technische Foundation-Meilenstein. Editor- und Batch-Build für Windows x86-64, 18 EditMode-Tests und der manuelle Start des Editor-Builds wurden erfolgreich abgenommen. Der [Build-Leitfaden](docs/BUILD_GUIDE.md) dokumentiert die 186 bekannten Build-Warnungen. Sichtbarkeit, endgültige Lizenz und Open-Source-Status bleiben Gegenstand einer gesonderten Entscheidung vor einer öffentlichen Freigabe.
 
 ## Zielbild und Referenzhardware
 

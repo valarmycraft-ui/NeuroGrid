@@ -16,7 +16,7 @@ Phasen sind keine einzelnen Sitzungen. Pakete auf einen klaren überprüfbaren Z
 | 0B | NG-002, NG-004 | Sol Medium | Unity-Grundkonfiguration, Core und simulierter Provider, EditMode-Vertragstests. |
 | 0C | NG-006 | Sol High | Build, Tests, Qualitätsprüfung und Abschluss der Foundation. |
 
-GitHub-Einrichtung als separat freizugebender Teil von NG-001. Keine Veröffentlichung oder Push ohne Freigabe.
+Das private GitHub-Repository und die erste Synchronisierung gehören zu NG-001. Pushes und Veröffentlichungen erfordern Freigabe.
 
 ## Phase 0 – Foundation · 0.0.1
 
