@@ -3,6 +3,7 @@
     "rootNamespace": "NeuroGrid.XR",
     "references": [
         "Unity.InputSystem",
+        "Unity.ugui",
         "Unity.RenderPipelines.Universal.Runtime"
     ],
     "autoReferenced": false
