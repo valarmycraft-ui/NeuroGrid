@@ -1,6 +1,6 @@
 # Entwicklungsstand
 
-Stand 22. November 2026 · Phase 0C · Foundation-Abnahme
+Stand 22. November 2026 · Phase 0C · Foundation-Abnahme abgeschlossen
 
 ## Projektbasis
 
@@ -19,7 +19,7 @@ Stand 22. November 2026 · Phase 0C · Foundation-Abnahme
 | NG-003 | Konzeption abgeschlossen | Architektur dokumentiert und geprüft. |
 | NG-004 | Abgeschlossen | 18 von 18 EditMode-Tests im Unity-Editor bestanden. Der Provider arbeitet mit einer In-Memory-Fixture. |
 | NG-005 | Abgeschlossen | Überarbeitetes Konzept und vollständige Roadmap in `9ac8eb4` übernommen. |
-| NG-006 | In Abnahme | Editor-Automatisierung und Windows-Player nachgewiesen. Manueller Player-Start und vollständige Batchmode-Verifikation offen. |
+| NG-006 | Abgeschlossen | Editor- und Batch-Automatisierung erfolgreich. Windows-x86-64-Player verifiziert und SampleScene im Editor-Build manuell abgenommen. |
 
 ## Implementierung
 
@@ -37,10 +37,14 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 
 - Der bestehende [NUnit-XML-Bericht aus Phase 0B](docs/test-results/phase-0b-editmode.xml) enthält 18 bestandene, 0 fehlgeschlagene und 0 übersprungene EditMode-Tests. Der MXC-Funktionstest und der neue Phase-0C-Lauf über das PowerShell-Skript lieferten jeweils 18 bestandene Tests. Die lokalen Einzelergebnisse des neuen Laufs stehen unter `TestResults/0.0.1/`.
 - Der kombinierte Editor-Lauf endete mit Exit-Code 0. Unity meldete für Build `build_552b5c04ac35` das Ergebnis `Succeeded` für `StandaloneWindows64` nach 201,393 Sekunden mit 0 Fehlern und 186 Warnungen (185 Shaderwarnungen und eine App-UI-Warnung). Der Bericht nennt 107.125.328 Byte. Alle 182 darin aufgeführten Dateien sind in der berichteten Größe vorhanden. Der Ausgabeordner einschließlich zusätzlicher Dateien umfasst 107.708.258 Byte. `NeuroGrid.exe` und `UnityPlayer.dll` haben PE-Header für AMD64.
-- Ausgabe `Builds/Windows/0.0.1/NeuroGrid.exe`. Der lokale [Build-Leitfaden](docs/BUILD_GUIDE.md) beschreibt die ignorierten Ergebnisordner und den manuellen Start. Der Batch-Schutz wurde bei laufendem Editor mit Exit-Code 1 geprüft.
+- Der erfolgreiche Batchlauf `60c232b2ec0849a985029a7e8e090d67` mit Unity 6000.0.62f1 meldete 18 bestandene, 0 fehlgeschlagene und 0 übersprungene EditMode-Tests. Testprozess, Buildprozess und PowerShell-Skript endeten jeweils mit Exit-Code 0. NUnit-XML und Unity-Logs liegen in `TestResults/0.0.1/<Lauf-ID>/` und `BuildLogs/0.0.1/<Lauf-ID>/`.
+- Unity meldete im Batchlog `Build Finished, Result: Success`. Der Player-Build-Schritt dauerte laut Unity 11,776 Sekunden. Die 182 Dateien unter `Builds/Windows/0.0.1/` umfassen 107.121.392 Byte. EXE und UnityPlayer-DLL sind AMD64, das Log bestätigt die SampleScene, und die benötigten Laufzeit- und Szenendateien sind vorhanden.
+- Beim Vergleich fehlen im Batch-Build ausschließlich die 582.930 Byte großen Burst-Debuginformationen aus dem Editor-Build. Von den 182 gemeinsamen Dateien stimmen 179 SHA-256-Hashes überein. `boot.config` enthält eine neue Build-GUID. Die Unity-Datendateien `globalgamemanagers` und `unity_builtin_extra` unterscheiden sich ebenfalls. Beide Builds zeigen dieselben fünf Warnungskategorien mit insgesamt 186 Build-Warnungen. [Build-Leitfaden](docs/BUILD_GUIDE.md)
+- Der erste native Batchversuch in MXC blieb nach einem Timeout der Lizenz-IPC hängen und wurde gezielt beendet (Exit-Code −1). Der vollständige Wiederholungslauf wurde für diesen Aufruf außerhalb der Sandbox freigegeben. Die Sandbox-Konfiguration blieb unverändert.
+- Der Projektverantwortliche hat den Editor-Build manuell gestartet und die sichtbare SampleScene bestätigt. Dieser geprüfte Build liegt für den Vergleich unter `Builds/Windows/0.0.1-editor-reference/`.
 - Paketdateien, SampleScene, Core, simulierter Provider und Designreferenz entsprechen dem Ausgangscommit. Die Unity-Metadateien sind vollständig. Der Assembly-Graph ist azyklisch, Core ist Unity-frei und der simulierte Provider greift auf seine Daten im Speicher zu.
 - Unity schrieb während des Builds URP- und Player-Serialisierungen. Die rein buildbedingten Änderungen wurden auf den Ausgangsstand zurückgesetzt.
 
 ## Nächster Schritt
 
-Zur Foundation-Abnahme gehören der manuelle Start des Windows-Players durch den Projektverantwortlichen und die Verifikation des Batchlaufs bei geschlossenem Projekt. Phase 1A erfordert einen eigenen Auftrag.
+Die technische Abnahme von 0.0.1 ist abgeschlossen. Merge und Release bleiben ausdrücklich freizugeben. Phase 1A erfordert einen eigenen Auftrag. Die GitHub-Einrichtung bleibt als Teil von NG-001 offen.

@@ -2,6 +2,7 @@
 
 ## Unveröffentlicht
 
+- Phase 0C · NG-006 abgeschlossen. 18 EditMode-Tests im Batchmode bestanden, Windows-x86-64-Build 0.0.1 erfolgreich verifiziert, SampleScene im Editor-Build manuell abgenommen und Build-Warnungen dokumentiert.
 - Phase 0C · NG-006: PowerShell-Automatisierung für EditMode-Tests und Windows-x86-64-Builds im laufenden Editor oder im Batchmode ergänzt. MXC- und Feature-Branch-Workflow dokumentiert.
 - Phase 0C · NG-002 und NG-004: Windows-, URP- und Player-Konfiguration im Editor geprüft. Alle 18 EditMode-Tests in Unity bestanden.
 

@@ -37,6 +37,8 @@ $editor = 'C:\Pfad mit Leerzeichen\6000.0.62f1\Editor\Unity.exe'
 
 Batchmode verwendet die nativen Unity-Argumente `-runTests` beziehungsweise `-buildWindows64Player` mit `-buildTarget win64` und Player-Subtarget. Eine eigene Build-Assembly oder ein zusätzliches Paket wird dafür nicht benötigt. Siehe [Unity-6.0-Editorargumente](https://docs.unity.com/en-us/engine/6000.0/manual/unity-editor/command-line-arguments/editor) und `Documentation~/reference-command-line.md` im installierten Unity Test Framework.
 
+Falls die Unity-Lizenzinitialisierung in MXC hängen bleibt, im Batchlog auf einen Timeout zur Lizenz-IPC prüfen. Bei der Abnahme gelang der vollständige Lauf mit der bestehenden Lizenz nach Freigabe eines einzelnen Aufrufs außerhalb der Sandbox. Vor einem Wiederholungsversuch sicherstellen, dass der vorherige Editorprozess beendet ist.
+
 Falls die lokale PowerShell-Richtlinie eine direkt aufgerufene Skriptdatei blockiert, kann der Aufruf in einem eigenen, einmaligen PowerShell-Prozess ausgeführt werden. Globale und benutzerweite Richtlinien bleiben unverändert.
 
 ```powershell
@@ -54,6 +56,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Invoke-NeuroGr
 Der Editor-Modus prüft die tatsächlich vorgesehenen Szenen vor dem Build und wartet auf den Bericht der angeforderten Build-ID. Nach erfolgreichen Prüfungen benennt das Skript den neuen Ausgabebuild in den Versionsordner um. Ein vorhandener Versionsordner wird geschützt. Für einen Wiederholungsbuild den bisherigen Ordner zuerst umbenennen oder verschieben. Fehlgeschlagene oder noch laufende Builds können einen Ordner `.pending-…` hinterlassen. Der Unity-Bericht nennt den ursprünglichen Ausgabepfad vor der Umbenennung.
 
 Der Exit-Code ist `0` bei Erfolg. Native Fehlercodes werden durchgereicht. Skripteigene Validierungsfehler liefern `1`, etwa bei fehlenden Ergebnissen, bereits vorhandener Ausgabe oder belegtem Projekt im Batchmode. Beim Überschreiten der Editor-Build-Wartezeit (`-BuildTimeoutMinutes`, Standard 30) den Unity-Status prüfen. Der Editor-Build kann noch laufen.
+
+## Warnungsreferenz für 0.0.1
+
+Der erfolgreiche Editor-Build meldete 186 Warnungen. Das Batch-Buildlog enthält dieselben 186 Build-Warnungen mit derselben Verteilung. Meldungen zur Editor-Initialisierung und zum Herunterfahren stehen gesondert im vollständigen Batchlog.
+
+| Anzahl je Build | Meldung und wahrscheinliche Ursache |
+| --- | --- |
+| 160 | Der Sentis-Compute-Shader `ConvGeneric.compute` meldet unvereinbare Varianten für `TRANSPOSE_OUTPUT` mit `NON_UNIFORM_CONVGROUP_PER_OC`. Die Meldungen wiederholen sich über mehrere Kernel und Varianten. |
+| 15 | HLSL-Typwarnungen in Shadern aus `com.unity.ai.inference`. Der Compiler nimmt bei einem Konflikt zwischen vorzeichenbehafteten und vorzeichenlosen Ganzzahlen den vorzeichenlosen Typ an. |
+| 9 | HLSL-Leistungshinweise zu Ganzzahldivision und Modulo in Sentis-Shadern. |
+| 1 | Eine HLSL-Schleifenvariable verdeckt eine Deklaration aus einem äußeren Gültigkeitsbereich. |
+| 1 | App UI überspringt das Vorladen eines Einstellungsobjekts, das beim Build nicht als dauerhaftes Asset vorlag. |
 
 ## Manueller Alternativablauf
 
