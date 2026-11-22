@@ -57,6 +57,16 @@ DataFlow schwebt seitlich neben der Persona, ist ausblendbar und bei Bedarf grei
 | DataCompressor | ZIP-Archive erstellen, durchsuchen und sicher entpacken. |
 | Spatial Memory | Wiedererkennbare räumliche Anordnung und spätere individuelle Layouts. |
 
+## Geordnete Datenräume und räumliche Bedienung – abgestimmtes Zielkonzept
+
+Die zukünftige **Data Gallery** präsentiert Verzeichniskisten in einem eigenen Bereich und Dateien auf niedrigen holografischen Regalmodulen. **AlphaShelves** gruppieren Dateien alphabetisch nach Anfangsbuchstaben; der **Kompaktmodus** verdichtet die Darstellung für große Verzeichnisse. Sehr große Gruppen werden in direkt anwählbare, nachladbare Sektoren unterteilt. Gruppierung, Sortierung und persönliche räumliche Anordnung bleiben getrennte Funktionen.
+
+**Progressive DataExpand** hat eine geschlossene Kiste, eine vereinfachte Miniatur-Innenansicht und einen bewussten zweiten Aufziehschritt zum Betreten. Die Miniatur **bleibt beim Loslassen geöffnet**; mehrere Miniaturen können nebeneinander betrachtet werden. **Spatial Reset** stellt eine Kiste, den aktuellen Raum oder nach Bestätigung alle gespeicherten Ansichten zurück, ohne Dateien oder Sortierung zu verändern. Der Raum-Reset ist im Hand-HUD mit maximal zwei Bedienhandlungen erreichbar.
+
+**DataSelect** unterscheidet Einzelauswahl, Mehrfach-/Streichauswahl und Gruppen-/Regalauswahl. Markierungen bleiben bei Layout- und Sortierwechseln erhalten; **Markieren ist niemals Ausführen**. DataSelect ist getrennt vom DataBag und von tatsächlichen Dateioperationen. Ein kontextabhängiges **Action Wheel** ergänzt das Hand-HUD. Der **Spatial Atlas** bietet eine optionale, sparsam geladene 3D-Hierarchieübersicht mit Elternraum, aktuellem Raum und Unterverzeichnissen.
+
+Alle genannten Punkte sind **abgestimmte zukünftige Anforderungen, noch keine implementierten Funktionen**. Details, Komfortregeln, Grenzen, Tests und Ticketzuordnung stehen in [Spatial Interaction Specification](SPATIAL_INTERACTION_SPEC.md). Die verbindlichen Phasen und Ticketnummern bleiben unverändert.
+
 ## Funktionsumfang bis 1.0.0
 
 Verzeichnisse öffnen/erstellen/umbenennen; Dateien öffnen/umbenennen; Dateien und Ordner kopieren, verschieben und löschen; Papierkorb, Wiederherstellung, Mehrfachauswahl, Eigenschaften, Suche, Filter, Sortierung, Favoriten, Navigationshistorie und unterstütztes Rückgängig. ZIP-Erstellung und -Entpacken, Medien-/Dokumentenvorschau, Speicherplatzanalyse, USB-Datenträger und SMB-/UNC-Freigaben. Kontextmenüs und virtuelle Tastatur ergänzen die räumliche Bedienung. Keine automatische Ausführung von Anwendungen oder Dateien beim bloßen Betrachten; explizite Öffnungsaktion erforderlich. Die genaue Umsetzung folgt der [Roadmap](../ROADMAP.md).

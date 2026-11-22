@@ -56,3 +56,7 @@ NeuroGrid ist ein vollwertiger immersiver VR-Dateimanager, keine Spielsimulation
 - Oberfläche: Deutsch und Englisch; technische Dokumentation Deutsch, Code Englisch.
 - Sekundärer Claim: Jack into your filesystem.
 - [Visuelle Designreferenz](docs/design-reference.png). Die Veröffentlichung als Freeware ist geplant; keine Lizenzentscheidung oder öffentliche Freigabe erfolgt.
+
+## Räumliches Bedienkonzept (geplant)
+
+Für die späteren Datenräume sind **AlphaShelves** mit Normal- und Kompaktansicht, **Progressive DataExpand** mit beim Loslassen dauerhaft geöffneter Miniatur, **Spatial Reset**, **DataSelect**, ein kontextuelles **Action Wheel** und der **Spatial Atlas** konzeptionell festgelegt. Die vollständige Spezifikation einschließlich Komfort- und Sicherheitsregeln sowie unveränderter NG-Ticketzuordnung steht in [docs/SPATIAL_INTERACTION_SPEC.md](docs/SPATIAL_INTERACTION_SPEC.md). Die Funktionen sind **nicht Bestandteil der bislang abgenommenen Builds**.
