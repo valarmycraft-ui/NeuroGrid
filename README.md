@@ -12,7 +12,7 @@ Zielumgebung ist Windows 11 x86-64 mit SteamVR und Meta Quest 3 als PCVR-Headset
 
 1. In Unity Hub den vorhandenen Projektordner aufnehmen und mit Unity **6000.0.62f1** (Revision `f99f05b3e950`) öffnen.
 2. Die Paketauflösung mit `Packages/manifest.json` und `Packages/packages-lock.json` abschließen lassen.
-3. `Assets/Scenes/SampleScene.unity` öffnen. Sie ist als aktivierte Build-Szene eingetragen. Ein Windows-Buildprofil ist laut Projektverantwortlichem vorhanden.
+3. `Assets/Scenes/SampleScene.unity` öffnen. Sie ist im Windows-Plattformprofil als Build-Szene aktiviert.
 
 | Bestandteil | Festgelegte Version |
 | --- | --- |
@@ -36,15 +36,18 @@ Zielumgebung ist Windows 11 x86-64 mit SteamVR und Meta Quest 3 als PCVR-Headset
 | VR-Komfort | [VR_COMFORT.md](docs/VR_COMFORT.md) |
 | Regeln für Dateioperationen | [FILE_SAFETY.md](docs/FILE_SAFETY.md) |
 | Prüfszenarien | [TEST_PLAN.md](docs/TEST_PLAN.md) |
+| Unity-Tests und Windows-Build | [BUILD_GUIDE.md](docs/BUILD_GUIDE.md) |
+
+Lokale Entwicklungsaufträge laufen auf Feature-Branches von `develop`. Das MXC-Profil `neurogrid` unterstützt lokale Git-Commits und die Verbindung der Unity-CLI zum laufenden Editor.
 
 ## Spätere GitHub-Einrichtung
 
 Sobald der Projektverantwortliche GitHub freigibt, ein leeres privates Repository anlegen und den vorgesehenen Zugriff prüfen. Vor dem ersten Push den lokalen Commit auf vertrauliche Dateien und verteilbare Assets prüfen. Bei künftig großen Binärdateien vor deren Aufnahme entscheiden, ob Git LFS eingerichtet wird.
 
 ```powershell
-git -c safe.directory=C:/Unity/NeuroGrid remote add origin <GitHub-Repository-URL>
-git -c safe.directory=C:/Unity/NeuroGrid push -u origin main
-git -c safe.directory=C:/Unity/NeuroGrid push -u origin develop
+git remote add origin <GitHub-Repository-URL>
+git push -u origin main
+git push -u origin develop
 ```
 
 Die Platzhalter-URL durch die freigegebene HTTPS- oder SSH-Adresse ersetzen. Falls `origin` schon existiert, zuerst dessen Ziel prüfen. Auf GitHub `main` als Standardbranch verwenden und Änderungen über Pull Requests mit Review und den jeweils vorhandenen Prüfungen integrieren. Eine öffentliche Freigabe setzt eine gesonderte Entscheidung über Sichtbarkeit und Lizenz voraus.

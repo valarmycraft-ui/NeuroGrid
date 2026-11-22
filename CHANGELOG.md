@@ -2,8 +2,11 @@
 
 ## Unveröffentlicht
 
+- Phase 0C · NG-006: PowerShell-Automatisierung für EditMode-Tests und Windows-x86-64-Builds im laufenden Editor oder im Batchmode ergänzt. MXC- und Feature-Branch-Workflow dokumentiert.
+- Phase 0C · NG-002 und NG-004: Windows-, URP- und Player-Konfiguration im Editor geprüft. Alle 18 EditMode-Tests in Unity bestanden.
+
 - Phase 0B · NG-002: Unity- und Paketkonfiguration geprüft. Die Produktversion in den Player Settings von 0.1.0 auf die Foundation-Zielversion 0.0.1 gesetzt.
-- Phase 0B · NG-004: Unity-freie Core-Verträge, einen lesenden simulierten Dateisystem-Provider und 18 EditMode-Testfälle hinzugefügt. Die C#-Kompilierung und alle Testfälle wurden separat unter .NET geprüft. Der Lauf im Unity Test Runner steht aus.
+- Phase 0B · NG-004: Unity-freie Core-Verträge, einen lesenden simulierten Dateisystem-Provider und 18 EditMode-Testfälle hinzugefügt. Die C#-Kompilierung und alle Testfälle wurden separat unter .NET geprüft.
 
 - Phase 0A · Projektbestand, festgelegte Unity-Versionen und Status der CLI-Verbindung dokumentiert.
 - Phase 0A · Architektur, Modul- und Assembly-Grenzen sowie Anforderungen für Navigation, DataBag und DataFlow beschrieben.

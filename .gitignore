@@ -6,6 +6,8 @@
 /[Uu]ser[Ss]ettings/
 /[Bb]uild/
 /[Bb]uilds/
+/BuildLogs/
+/TestResults/
 /[Mm]emoryCaptures/
 /[Rr]ecordings/
 

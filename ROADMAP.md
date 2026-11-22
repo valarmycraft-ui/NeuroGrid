@@ -25,11 +25,11 @@ GitHub-Einrichtung als separat freizugebender Teil von NG-001. Keine Veröffentl
 | Ticket | Aufgabe |
 | --- | --- |
 | NG-001 | GitHub-Repository und Projektstruktur |
-| NG-002 | Unity und URP · Konfiguration geprüft, Unity-Editor-Abnahme offen |
+| NG-002 | Unity und URP · Abgeschlossen |
 | NG-003 | Modulare Softwarearchitektur |
-| NG-004 | Testumgebung und simuliertes Dateisystem · Implementiert, Unity-EditMode-Abnahme offen |
+| NG-004 | Testumgebung und simuliertes Dateisystem · Abgeschlossen |
 | NG-005 | Entwicklungsdokumentation und Codex-Regeln |
-| NG-006 | Versionsverwaltung und automatisierte Builds |
+| NG-006 | Versionsverwaltung und automatisierte Builds · In Abnahme |
 
 **Abnahme:** Projektfundament dokumentiert; simulierter Provider und Windows-Build nachweislich geprüft.
 

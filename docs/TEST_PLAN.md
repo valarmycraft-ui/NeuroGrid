@@ -5,13 +5,15 @@
 - Projektversion und Revision aus `ProjectSettings/ProjectVersion.txt`, Paketversionen aus Manifest und Lockdatei sowie die aktivierte Build-Szene prüfen.
 - Die 13 angeforderten Dateien und ihre internen Verweise prüfen. Den Hash der vorhandenen visuellen Referenz vor und nach der Bearbeitung vergleichen.
 - Mit Git prüfen, dass Quell- und Projektdateien einschließlich `.meta`, Lockdatei und Designreferenz aufgenommen werden können und generierte Ordner sowie IDE-Projektdateien ausgenommen sind. Commit und Branch anhand von Git-Referenzen verifizieren oder die Blockade protokollieren.
-- Den vom Projektverantwortlichen bestätigten Unity-CLI-Zugang und das Ergebnis des höchstens einmaligen Sandbox-Versuchs getrennt erfassen. Für diese Dokumentationsphase sind Build-, EditMode-, PlayMode- und Headset-Tests nicht vorgesehen.
+- In der Entwicklungsumgebung mit MXC-Profil `neurogrid` lokale Git-Zugriffe und die Unity-CLI-Verbindung prüfen. Für diese Dokumentationsphase sind Build-, EditMode-, PlayMode- und Headset-Tests nicht vorgesehen.
 
 ## Phase 0B · Unity-Grundkonfiguration und Provider-Vertrag
 
 `SimulatedFileSystemProviderTests` enthält 18 EditMode-Testfälle. Sie prüfen Hostliste und Wurzeln, direkte Verzeichnisinhalte, vier verschachtelte Ebenen, Elternabfragen, leere Verzeichnisse, Eintragsarten, doppelte Dateinamen, Unicode und optionale Metadaten. Fehlerfälle prüfen, wie der Provider ungültige oder fremde Referenzen, verweigerten Zugriff, einen Offline-Host und einen bereits abgebrochenen Token behandelt. Die Fixture liegt vollständig im Arbeitsspeicher.
 
-### Manuelle Prüfung im laufenden Unity-Editor
+### Abnahme im laufenden Unity-Editor
+
+Die automatisierten Aufrufe und Protokollpfade stehen im [Build-Leitfaden](BUILD_GUIDE.md). Der archivierte [Phase-0B-Bericht](test-results/phase-0b-editmode.xml) enthält 18 bestandene Tests. Im Rahmen von 0C zusätzlich die CLI-Verbindung, die erfolgreiche Kompilierung und die Live-Einstellungen für Windows x86-64, PC-URP, Produktname, Produktversion und SampleScene prüfen. Die folgenden Schritte sind die manuelle Alternative.
 
 1. Im bereits geöffneten Projekt `C:\Unity\NeuroGrid` die Editorversion 6000.0.62f1 prüfen. Falls Änderungen noch nicht sichtbar sind, `Assets > Refresh` wählen. Den Import und die Skriptkompilierung abwarten und die Console auf Compiler- und Assembly-Fehler prüfen.
 2. Unter `File > Build Profiles` das Windows-Profil und die x86-64-Architektur kontrollieren. In der Build-Szenenliste muss `Assets/Scenes/SampleScene.unity` aktiviert sein. Unter `Edit > Project Settings > Player` den Produktnamen `NeuroGrid` und die Version `0.0.1` kontrollieren. Für diese Prüfung genügt die Konfigurationsansicht.
