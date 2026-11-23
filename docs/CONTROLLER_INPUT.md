@@ -50,6 +50,8 @@ Die Winkelübergänge und das Lichtfeedback werden zeitabhängig geglättet. Die
 
 ## Physische Abnahme
 
+Der Projektverantwortliche hat Phase 1B am 23. November 2026 auf Windows 11 mit Meta Quest 3 über SteamVR/OpenXR abgenommen. NG-007 startete mehrfach vollständig mit stabilem Kopftracking und raumfester Welt ohne F8. Die F8-Diagnose ließ sich ohne Beeinträchtigung umschalten. Für NG-008 und NG-009 sind getrennte Controllersteuerung, korrigierte Handschuhausrichtung und die Fingeranimationen bestätigt. Quantitative Framezeiten und Reprojektion wurden im Abnahmebericht nicht angegeben. Die folgenden Schritte bleiben als Referenz für Wiederholungsprüfungen erhalten.
+
 1. SteamVR als aktive OpenXR-Runtime prüfen und Quest 3 mit beiden Touch Plus Controllern verbinden. `Builds/Windows/0.1.0-alpha.2/NeuroGrid.exe` starten.
 2. Kopf und Hände unabhängig bewegen. Prüfen, ob beide Hände ihrer jeweiligen Controller-Pose folgen. Hände drehen und die Lage von Handrücken, Handflächen und Daumen in mehreren realen Griffpositionen vergleichen. Eine nötige Kalibrierung je Hand festhalten. Das Schild, das Raster und die Stereoansicht im Sitzen und Stehen prüfen.
 3. Diagnose einblenden. Jeweils einen Controller bedienen. Trigger und Grip langsam von 0 bis 1 bewegen, den Stick in beide Achsrichtungen bewegen und klicken. X/Y links und A/B rechts drücken. Nur die Zeile der verwendeten Hand soll reagieren. Linke Menütaste prüfen, falls SteamVR sie weitergibt, und anschließend die Diagnose ausblenden.
@@ -59,7 +61,7 @@ Die Winkelübergänge und das Lichtfeedback werden zeitabhängig geglättet. Die
 
 ## Nachprüfung Kopftracking
 
-Der Projektverantwortliche hat mit Meta Quest 3 über SteamVR/OpenXR bestätigt, dass freie Kopfbewegung und normale räumliche Umschau wieder möglich sind. Controller-Eingaben, Handschuhe und VR-Performance bleiben in Abnahme.
+Der Projektverantwortliche hat mit Meta Quest 3 über SteamVR/OpenXR bestätigt, dass freie Kopfbewegung und normale räumliche Umschau wieder möglich sind. Die abschließende Prüfung einschließlich Controller und Handschuhen ist im Abschnitt zur physischen Abnahme dokumentiert.
 
 1. Quest 3 und SteamVR vollständig verbinden, bis die OpenXR-Umgebung bereit ist. `Builds/Windows/0.1.0-alpha.2-xr-tracking-test/NeuroGrid.exe` starten. Der frühere `alpha.2` liegt im ursprünglichen Ordner.
 2. Vor dem NEUROGRID-Schild den Kopf langsam nach links und rechts drehen sowie seitlich verschieben. Schild, Raster und Referenzkörper müssen im Raum stehen bleiben und perspektivisch auf die Bewegung reagieren. Beide Handschuhe getrennt bewegen und Eingaben prüfen.
@@ -71,7 +73,7 @@ Der Projektverantwortliche hat mit Meta Quest 3 über SteamVR/OpenXR bestätigt,
 
 Der Projektverantwortliche meldete beim vollständigen Erststart eine mit dem Kopf mitwandernde Welt. Nach dem ersten F8-Druck blieb die Welt stabil, auch nachdem die Anzeige wieder ausgeblendet wurde. Dieser Befund betrifft den Startpfad. Die frühere physische Nachprüfung hatte die Umschau im laufenden Player bestätigt.
 
-F8 schaltet im Anwendungscode ausschließlich das Diagnose-Canvas. Der installierte Input-System-Pose-Driver unterbindet Unitys automatische XR-Kameranachführung in `Awake` nur für eine Kamera mit aktivem Stereo. In dieser Szene beginnt die Kamera mit deaktivierter URP-XR-Freigabe. Der Startpfad sichert die exklusive Pose-Steuerung deshalb beim Start des Displays und erneut beim ersten verfügbaren Stereo ab. Die Pose wird nach dem Input-Update des Pose Drivers geprüft. Erst dann erscheint die Welt. Ein ungültiger Sample blendet die Welt aus. Der Driver bleibt bei laufendem Display gebunden und übernimmt die nächste gültige Pose. Ein Windows-Player mit geladenem OpenXR kann auch ohne Fokus auf das Spiegelbild weiter aktualisieren. Welcher dieser Zustände beim früheren F8-Druck konkret wechselte, ist im Headset noch zu prüfen.
+F8 schaltet im Anwendungscode ausschließlich das Diagnose-Canvas. Der installierte Input-System-Pose-Driver unterbindet Unitys automatische XR-Kameranachführung in `Awake` nur für eine Kamera mit aktivem Stereo. In dieser Szene beginnt die Kamera mit deaktivierter URP-XR-Freigabe. Der Startpfad sichert die exklusive Pose-Steuerung deshalb beim Start des Displays und erneut beim ersten verfügbaren Stereo ab. Die Pose wird nach dem Input-Update des Pose Drivers geprüft. Erst dann erscheint die Welt. Ein ungültiger Sample blendet die Welt aus. Der Driver bleibt bei laufendem Display gebunden und übernimmt die nächste gültige Pose. Ein Windows-Player mit geladenem OpenXR kann auch ohne Fokus auf das Spiegelbild weiter aktualisieren. Welcher dieser Zustände beim früheren F8-Druck konkret wechselte, bleibt offen. Der korrigierte Erststart wurde im Headset bestätigt.
 
 Den Testbuild `Builds/Windows/0.1.0-alpha.2-xr-startup-test/NeuroGrid.exe` verwenden und den Player zwischen den Versuchen vollständig schließen.
 
