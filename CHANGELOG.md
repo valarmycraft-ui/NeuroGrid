@@ -1,5 +1,15 @@
 # Änderungsprotokoll
 
+## 0.1.0-alpha.2 · Entwicklung
+
+- Phase 1B auf Windows 11 mit Quest 3 und SteamVR/OpenXR funktional abgenommen. NG-007 startet wiederholt mit raumfester Welt ohne F8. NG-008 und NG-009 sind für Controllersteuerung, korrekt ausgerichtete Cyberhandschuhe und Fingeranimationen praktisch bestätigt.
+
+- NG-007 sichert beim Erststart die XR-Kamerasteuerung beim Display- und Stereo-Start. Die Welt erscheint nach einer im selben Input-Update geprüften Kamerapose. Der Testbuild liefert begrenzte Startdiagnostik für die Quest-3-Nachprüfung.
+- NG-009 korrigiert die lokale Grip-Ausrichtung beider Handschuhinstanzen. Ein separater Testbuild dient der anatomischen Nachprüfung auf der Quest 3.
+- Separater Testbuild für den Kopftracking-Blocker. HMD-Pose und Übergabe verwenden dieselben Input Actions. Freie Kopfbewegung und räumliche Umschau sind auf Quest 3 über SteamVR/OpenXR praktisch bestätigt. Die XR-Diagnose zeigt Display, Pose Driver, Stereo und Trackingverlust.
+- NG-008 ergänzt getrennte Quest-Controller-Eingaben, zwei Grip-Pose-Anker und eine einblendbare Diagnose in der XR-Testszene. Standalone verwendet Oculus Touch und bei Runtime-Unterstützung das optionale Touch-Plus-Profil.
+- NG-009 ergänzt modulare Cyberhandschuh-Prefabs, analog animierte Finger und dezentes Eingabefeedback.
+
 ## 0.1.0-alpha.1 · Entwicklung
 
 - NG-007 abgeschlossen. Quest 3 mit SteamVR und der korrigierte Desktop-Fallback ohne Headset wurden manuell abgenommen. Raster-Aliasing bleibt NG-013 zugeordnet.
