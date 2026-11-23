@@ -3,9 +3,12 @@ using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.InputSystem.XR;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.XR;
+using UnityEngine.XR.Management;
+using UnityEngine.XR.OpenXR;
 
 [assembly: InternalsVisibleTo("NeuroGrid.Tests.EditMode")]
 
@@ -27,6 +30,9 @@ namespace NeuroGrid.XR
         private int sceneMask;
         private bool startedXr;
         private bool drivingPose;
+        private bool claimedStereoCamera;
+        private bool changedBackgroundMode;
+        private readonly HeadStartupTrace trace = new();
 
         internal bool DisplayRunning { get; private set; }
         internal HeadSample Head { get; private set; }
@@ -34,8 +40,40 @@ namespace NeuroGrid.XR
         internal bool PoseDriverActive => poseDriver.isActiveAndEnabled;
         internal bool XrRenderingAllowed => cameraData.allowXRRendering;
         internal bool StereoEnabled => mainCamera.stereoEnabled;
+        internal static bool OpenXrLoaded => XRGeneralSettings.Instance?.Manager?.activeLoader is OpenXRLoader;
 
-        private void Awake() => InitializeCamera(desktopView);
+        private void Awake()
+        {
+            InitializeCamera(desktopView);
+            KeepXrUpdatingWithoutWindowFocus();
+            Trace("awake", true);
+        }
+
+        private void OnEnable() => Application.onBeforeRender += ConfirmStereoOwnership;
+
+        private void OnDisable()
+        {
+            Application.onBeforeRender -= ConfirmStereoOwnership;
+            StopPoseDriver();
+            if (changedBackgroundMode)
+            {
+                Application.runInBackground = false;
+                changedBackgroundMode = false;
+            }
+        }
+
+        private void OnApplicationFocus(bool focused) => Trace(focused ? "focus gained" : "focus lost", true);
+
+        private void KeepXrUpdatingWithoutWindowFocus()
+        {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (OpenXrLoaded && !Application.runInBackground)
+            {
+                Application.runInBackground = true;
+                changedBackgroundMode = true;
+            }
+#endif
+        }
 
         internal void InitializeCamera(Transform view)
         {
@@ -51,6 +89,7 @@ namespace NeuroGrid.XR
 
         private void LateUpdate()
         {
+            KeepXrUpdatingWithoutWindowFocus();
             SubsystemManager.GetSubsystems(displays);
             bool running = false;
             foreach (var display in displays)
@@ -62,32 +101,105 @@ namespace NeuroGrid.XR
             }
 
             UpdateTracking(running, ReadBoundHead(poseDriver));
+            Trace("frame");
         }
 
         internal void UpdateTracking(bool displayRunning, HeadSample head)
         {
+            if (displayRunning != DisplayRunning)
+            {
+                drivingPose = false;
+                claimedStereoCamera = false;
+                if (displayRunning)
+                    XRDevice.DisableAutoXRCameraTracking(mainCamera, true);
+                else
+                    StopPoseDriver();
+            }
+
             DisplayRunning = displayRunning;
             Head = head;
             startedXr |= displayRunning;
-
-            bool canTrack = displayRunning && head.Valid;
-            if (poseDriver.enabled != canTrack)
-            {
-                poseDriver.enabled = canTrack;
-                drivingPose = false;
-            }
-
-            if (canTrack && !drivingPose)
-            {
-                // Unity's driver first applies a pose on the next input update. Keep the
-                // room hidden until its Transform has caught up with the resolved pose.
-                drivingPose = (transform.localPosition - head.Position).sqrMagnitude < 0.0001f &&
-                    Quaternion.Angle(transform.localRotation, head.Rotation) < 0.5f;
-            }
-
-            ShowTrackingWarning = startedXr && !drivingPose;
             cameraData.allowXRRendering = displayRunning;
-            mainCamera.cullingMask = ShowTrackingWarning ? sceneMask & DiagnosticsMask : sceneMask;
+            if (!head.Valid)
+                drivingPose = false;
+
+            if (displayRunning && head.Valid && !poseDriver.enabled)
+            {
+                drivingPose = false;
+                poseDriver.enabled = true;
+                // The stock driver subscribes in OnEnable. Observe the same input tick
+                // after it has attempted the Transform write, including BeforeRender.
+                if (Application.isPlaying)
+                    InputSystem.onAfterUpdate += ObservePoseDriverUpdate;
+            }
+
+            UpdateVisibility();
+        }
+
+        private void ConfirmStereoOwnership()
+        {
+            // TrackedPoseDriver.Awake only claims a camera which is already stereo.
+            // Reassert once when the XR backend exposes the actual stereo camera.
+            if (!DisplayRunning || claimedStereoCamera || !mainCamera.stereoEnabled)
+                return;
+
+            XRDevice.DisableAutoXRCameraTracking(mainCamera, true);
+            claimedStereoCamera = true;
+            Trace("stereo camera claimed", true);
+        }
+
+        private void StopPoseDriver()
+        {
+            InputSystem.onAfterUpdate -= ObservePoseDriverUpdate;
+            if (poseDriver != null)
+                poseDriver.enabled = false;
+        }
+
+        private void ObservePoseDriverUpdate()
+        {
+            var phase = InputState.currentUpdateType;
+            if (phase != InputUpdateType.Dynamic && phase != InputUpdateType.BeforeRender)
+                return;
+
+            ObserveAppliedPose(ReadBoundHead(poseDriver));
+            Trace(phase == InputUpdateType.BeforeRender ? "before render input" : "dynamic input");
+        }
+
+        internal void ObserveAppliedPose(HeadSample head)
+        {
+            Head = head;
+            drivingPose = DisplayRunning && poseDriver.enabled && head.Valid &&
+                (transform.localPosition - head.Position).sqrMagnitude < 0.0001f &&
+                Quaternion.Angle(transform.localRotation, head.Rotation) < 0.5f;
+            UpdateVisibility();
+        }
+
+        private void UpdateVisibility()
+        {
+            ShowTrackingWarning = startedXr && !drivingPose;
+            int mask = ShowTrackingWarning ? sceneMask & DiagnosticsMask : sceneMask;
+            if (mainCamera.cullingMask != mask)
+                mainCamera.cullingMask = mask;
+        }
+
+        internal void TraceOverlay(string reason, bool manual = true)
+        {
+            if (!manual || trace.TryRecordOverlayEvent())
+                Trace(reason, true, manual);
+        }
+
+        private void Trace(string reason, bool force = false, bool overlay = false)
+        {
+            if (poseDriver == null || !trace.ShouldLog(OpenXrLoaded, DisplayRunning, Head, PoseDriverActive,
+                    cameraData.allowXRRendering, StereoEnabled, mainCamera.cullingMask, drivingPose, force, overlay))
+                return;
+
+            Debug.Log($"[NeuroGrid XR Startup] t={Time.realtimeSinceStartup:F3}s frame={Time.frameCount} {reason} " +
+                $"focus={Application.isFocused} background={Application.runInBackground} loader={OpenXrLoaded} " +
+                $"display={DisplayRunning} hmd={Head.Detected} valid={Head.Valid} flags={Head.Flags} " +
+                $"driver={PoseDriverActive} applied={drivingPose} xr={XrRenderingAllowed} stereo={StereoEnabled} " +
+                $"mask=0x{mainCamera.cullingMask:X8} hmdLocal={Head.Position:F3}/{Head.Rotation:F3} " +
+                $"cameraLocal={transform.localPosition:F3}/{transform.localRotation:F3}");
         }
 
         internal static HeadSample ReadBoundHead(TrackedPoseDriver driver)

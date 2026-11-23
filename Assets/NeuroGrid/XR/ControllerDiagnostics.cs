@@ -1,8 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
-using UnityEngine.XR.Management;
-using UnityEngine.XR.OpenXR;
 
 namespace NeuroGrid.XR
 {
@@ -22,13 +20,23 @@ namespace NeuroGrid.XR
         private bool menuHeld;
         private float nextRefresh;
 
-        private void Awake() => headTracking = viewpoint.GetComponent<DesktopCameraFallback>();
+        private void Awake() => InitializePanel();
+
+        internal void InitializePanel() => headTracking = viewpoint.GetComponent<DesktopCameraFallback>();
 
         private void LateUpdate()
         {
             var leftState = left.State;
-            bool toggle = (leftState.Menu && !menuHeld) || (Keyboard.current?.f8Key.wasPressedThisFrame ?? false);
+            bool f8 = Keyboard.current?.f8Key.wasPressedThisFrame ?? false;
+            if (f8)
+                headTracking.TraceOverlay("F8");
+
+            UpdatePanel(f8 || (leftState.Menu && !menuHeld), leftState);
             menuHeld = leftState.Menu;
+        }
+
+        internal void UpdatePanel(bool toggle, ControllerState leftState)
+        {
             if (toggle)
                 requested = !requested;
 
@@ -39,7 +47,10 @@ namespace NeuroGrid.XR
             if (visible && placementChanged)
                 PositionPanel(warning);
             if (panel.gameObject.activeSelf != visible)
+            {
                 panel.gameObject.SetActive(visible);
+                headTracking.TraceOverlay(visible ? "canvas enabled" : "canvas disabled", toggle);
+            }
             if (visible && (placementChanged || Time.unscaledTime >= nextRefresh))
                 Refresh(leftState);
         }
@@ -67,7 +78,7 @@ namespace NeuroGrid.XR
         private void Refresh(ControllerState leftState)
         {
             var head = headTracking.Head;
-            bool openXrLoaded = XRGeneralSettings.Instance?.Manager?.activeLoader is OpenXRLoader;
+            bool openXrLoaded = DesktopCameraFallback.OpenXrLoaded;
             string heading = warningVisible ? "XR-TRACKING WARTET   /   Bei instabiler Ansicht Headset absetzen\n" : "";
             string pose = head.Valid ? $"{head.Position:F2} / {head.Rotation.eulerAngles:F1}" : "keine gültige Pose";
             readout.text = heading +

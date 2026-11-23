@@ -63,21 +63,73 @@ namespace NeuroGrid.Tests.EditMode
                 fallback.UpdateTracking(true, head);
                 Assert.That(driver.enabled && fallback.ShowTrackingWarning, Is.True);
                 camera.SetLocalPositionAndRotation(head.Position, head.Rotation);
-                fallback.UpdateTracking(true, head);
+                fallback.ObserveAppliedPose(head);
                 Assert.That(fallback.ShowTrackingWarning, Is.False);
                 Assert.That(camera.GetComponent<Camera>().cullingMask, Is.EqualTo(sceneMask));
 
-                fallback.UpdateTracking(true, default);
-                Assert.That(driver.enabled, Is.False);
+                fallback.ObserveAppliedPose(default);
+                Assert.That(driver.enabled, Is.True, "A lost sample must not churn action subscriptions.");
                 Assert.That(fallback.ShowTrackingWarning, Is.True);
+                fallback.ObserveAppliedPose(head);
+                Assert.That(fallback.ShowTrackingWarning, Is.False);
+                fallback.ObserveAppliedPose(default);
                 fallback.UpdateTracking(false, default);
-                Assert.That(cameraData.allowXRRendering, Is.False);
+                Assert.That(cameraData.allowXRRendering || driver.enabled, Is.False);
                 Assert.That(fallback.ShowTrackingWarning, Is.True);
                 Assert.That(camera.localPosition, Is.EqualTo(head.Position));
                 Assert.That(Quaternion.Angle(camera.localRotation, head.Rotation), Is.LessThan(0.01f));
                 fallback.UpdateTracking(true, head);
-                Assert.That(driver.enabled, Is.True);
+                Assert.That(driver.enabled && fallback.ShowTrackingWarning, Is.True);
+                fallback.ObserveAppliedPose(head);
                 Assert.That(fallback.ShowTrackingWarning, Is.False);
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
+        }
+
+        [Test]
+        public void ReadyPoseWaitsForInputTickAndPanelTogglesDoNotAffectTracking()
+        {
+            var scene = EditorSceneManager.OpenPreviewScene(ScenePath);
+            try
+            {
+                var roots = scene.GetRootGameObjects();
+                var origin = roots.Single(go => go.name == "XR Origin").transform;
+                var camera = origin.Find("Camera Floor Offset/Main Camera");
+                var fallback = camera.GetComponent<DesktopCameraFallback>();
+                var diagnostics = origin.Find("Controller Diagnostics").GetComponent<ControllerDiagnostics>();
+                var panel = diagnostics.transform.Find("Readout").gameObject;
+                fallback.InitializeCamera(roots.Single(go => go.name == "Desktop View").transform);
+                diagnostics.InitializePanel();
+
+                // A valid pose may already coincide with the authored desktop view.
+                var initial = new DesktopCameraFallback.HeadSample(true, FullPose, camera.localPosition, camera.localRotation);
+                fallback.UpdateTracking(true, initial);
+                Assert.That(fallback.ShowTrackingWarning, Is.True);
+                fallback.ObserveAppliedPose(initial);
+                Assert.That(fallback.ShowTrackingWarning, Is.False);
+
+                // A newer pose which the driver has not yet written must not expose the room.
+                var moved = new DesktopCameraFallback.HeadSample(true, FullPose,
+                    initial.Position + Vector3.right, Quaternion.Euler(0f, 40f, 0f));
+                fallback.ObserveAppliedPose(moved);
+                Assert.That(fallback.ShowTrackingWarning, Is.True);
+                camera.SetLocalPositionAndRotation(moved.Position, moved.Rotation);
+                fallback.ObserveAppliedPose(moved);
+                Assert.That(fallback.ShowTrackingWarning, Is.False);
+
+                int mask = camera.GetComponent<Camera>().cullingMask;
+                diagnostics.UpdatePanel(true, default);
+                Assert.That(panel.activeSelf, Is.True);
+                diagnostics.UpdatePanel(true, default);
+                Assert.That(panel.activeSelf, Is.False);
+                Assert.That(fallback.XrRenderingAllowed && !fallback.ShowTrackingWarning, Is.True);
+                Assert.That(camera.GetComponent<TrackedPoseDriver>().enabled, Is.True);
+                Assert.That(camera.GetComponent<Camera>().cullingMask, Is.EqualTo(mask));
+                Assert.That(camera.localPosition, Is.EqualTo(moved.Position));
+                Assert.That(Quaternion.Angle(camera.localRotation, moved.Rotation), Is.LessThan(0.01f));
             }
             finally
             {
@@ -130,7 +182,7 @@ namespace NeuroGrid.Tests.EditMode
                 var leftBefore = floor.Find("Left Controller").localToWorldMatrix;
                 fallback.UpdateTracking(true, head);
                 camera.SetLocalPositionAndRotation(head.Position, head.Rotation);
-                fallback.UpdateTracking(true, head);
+                fallback.ObserveAppliedPose(head);
                 Assert.That(references.localToWorldMatrix, Is.EqualTo(worldBefore));
                 Assert.That(xr.localToWorldMatrix, Is.EqualTo(originBefore));
                 Assert.That(floor.Find("Left Controller").localToWorldMatrix, Is.EqualTo(leftBefore));
