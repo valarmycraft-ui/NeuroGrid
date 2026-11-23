@@ -50,6 +50,8 @@ Die Winkelübergänge und das Lichtfeedback werden zeitabhängig geglättet. Die
 
 ## Nachprüfung Kopftracking
 
+Der Projektverantwortliche hat mit Meta Quest 3 über SteamVR/OpenXR bestätigt, dass freie Kopfbewegung und normale räumliche Umschau wieder möglich sind. Controller-Eingaben, Handschuhe und VR-Performance bleiben in Abnahme.
+
 1. Quest 3 und SteamVR vollständig verbinden, bis die OpenXR-Umgebung bereit ist. `Builds/Windows/0.1.0-alpha.2-xr-tracking-test/NeuroGrid.exe` starten. Der frühere `alpha.2` liegt im ursprünglichen Ordner.
 2. Vor dem NEUROGRID-Schild den Kopf langsam nach links und rechts drehen sowie seitlich verschieben. Schild, Raster und Referenzkörper müssen im Raum stehen bleiben und perspektivisch auf die Bewegung reagieren. Beide Handschuhe getrennt bewegen und Eingaben prüfen.
 3. Mit F8 oder der linken Menütaste die Diagnose öffnen. Im stabilen Betrieb sollen **OpenXR**, **XR-Display**, **HMD erkannt**, **Tracking**, **Pose Driver**, **XR-Freigabe** und **Stereo** jeweils aktiv sein. **Kameras** soll 1 anzeigen. HMD-Lokalpose und Kameraweltpose folgen der Bewegung. Position und Rotation des Origin bleiben fest. Die Rotationen werden in Grad angezeigt.
