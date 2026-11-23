@@ -2,6 +2,7 @@
 
 ## 0.1.0-alpha.2 · Entwicklung
 
+- Separater Testbuild für den Kopftracking-Blocker. HMD-Pose und Übergabe verwenden dieselben Input Actions. Die XR-Diagnose zeigt Display, Pose Driver, Stereo und Trackingverlust.
 - NG-008 ergänzt getrennte Quest-Controller-Eingaben, zwei Grip-Pose-Anker und eine einblendbare Diagnose in der XR-Testszene. Standalone verwendet Oculus Touch und bei Runtime-Unterstützung das optionale Touch-Plus-Profil.
 - NG-009 ergänzt modulare Cyberhandschuh-Prefabs, analog animierte Finger und dezentes Eingabefeedback. Beide Tickets bleiben bis zur physischen Quest-3-Abnahme in Abnahme.
 

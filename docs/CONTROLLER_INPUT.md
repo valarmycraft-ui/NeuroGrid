@@ -47,3 +47,11 @@ Die Winkelübergänge und das Lichtfeedback werden zeitabhängig geglättet. Die
 4. Beide Hände entspannt halten, mit X/A zeigen, Trigger und Grip zunächst getrennt und dann gemeinsam drücken. Zeigefinger, übrige Finger, Daumen, Faust und ruhige Farbübergänge prüfen. Eine Hand langsam ans Gesicht führen und wieder entfernen.
 5. Einen Controller kurz verdecken und anschließend aus- und wieder einschalten. Seine Hand soll bei ungültigem Tracking verschwinden und an der aktuellen Pose wieder sichtbar werden. Die andere Hand und das HMD sollen weiter reagieren. Die Diagnose unterscheidet »verbunden« und »Tracking gültig«.
 6. In SteamVR Bildwiederholrate, Auflösung, GPU-Framezeiten und Reprojektion bei ruhenden und bewegten Händen erfassen. Nach dem regulären Schließen zusätzlich ohne verbundenes Headset starten und eine horizontale Desktop-Ansicht ohne Handschuhe prüfen. Bekannte Raster-Auffälligkeiten separat als NG-013 erfassen.
+
+## Nachprüfung Kopftracking
+
+1. Quest 3 und SteamVR vollständig verbinden, bis die OpenXR-Umgebung bereit ist. `Builds/Windows/0.1.0-alpha.2-xr-tracking-test/NeuroGrid.exe` starten. Der frühere `alpha.2` liegt im ursprünglichen Ordner.
+2. Vor dem NEUROGRID-Schild den Kopf langsam nach links und rechts drehen sowie seitlich verschieben. Schild, Raster und Referenzkörper müssen im Raum stehen bleiben und perspektivisch auf die Bewegung reagieren. Beide Handschuhe getrennt bewegen und Eingaben prüfen.
+3. Mit F8 oder der linken Menütaste die Diagnose öffnen. Im stabilen Betrieb sollen **OpenXR**, **XR-Display**, **HMD erkannt**, **Tracking**, **Pose Driver**, **XR-Freigabe** und **Stereo** jeweils aktiv sein. **Kameras** soll 1 anzeigen. HMD-Lokalpose und Kameraweltpose folgen der Bewegung. Position und Rotation des Origin bleiben fest. Die Rotationen werden in Grad angezeigt.
+4. Bei einer Trackingunterbrechung erscheint eine Statusanzeige, soweit SteamVR noch Frames annimmt. Sobald die Kamera wieder eine gültige Pose übernimmt, kehrt die Welt zurück. Bei wiederholter instabiler Ansicht den Versuch abbrechen. Zeitpunkt, angezeigte Statuswerte und den zugehörigen Player-Log-Abschnitt festhalten.
+5. Ohne HMD separat starten. Die Kamera soll horizontal ausgerichtet sein. F8 soll den Desktop-Zustand anzeigen.

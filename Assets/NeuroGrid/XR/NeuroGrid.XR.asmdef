@@ -4,6 +4,8 @@
     "references": [
         "Unity.InputSystem",
         "Unity.ugui",
+        "Unity.XR.Management",
+        "Unity.XR.OpenXR",
         "Unity.RenderPipelines.Universal.Runtime"
     ],
     "autoReferenced": false

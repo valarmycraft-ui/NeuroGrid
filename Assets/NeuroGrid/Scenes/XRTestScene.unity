@@ -343,7 +343,7 @@ GameObject:
   - component: {fileID: 340766883}
   - component: {fileID: 340766885}
   - component: {fileID: 340766884}
-  m_Layer: 0
+  m_Layer: 5
   m_Name: Controller Values
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -391,7 +391,7 @@ MonoBehaviour:
       m_Calls: []
   m_FontData:
     m_Font: {fileID: 10102, guid: 0000000000000000e000000000000000, type: 0}
-    m_FontSize: 27
+    m_FontSize: 25
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
@@ -1233,7 +1233,7 @@ GameObject:
   - component: {fileID: 1605581004}
   - component: {fileID: 1605581003}
   - component: {fileID: 1605581002}
-  m_Layer: 0
+  m_Layer: 5
   m_Name: Readout
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1258,7 +1258,7 @@ RectTransform:
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 760, y: 300}
+  m_SizeDelta: {x: 950, y: 490}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1605581002
 MonoBehaviour:
