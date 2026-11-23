@@ -58,6 +58,12 @@ Die Simulation umfasst die lokalen Hosts C: und D:, ein erreichbares NAS und ein
 - Windows x86-64, Build `build_feca9347ae9e`, 0 Fehler. Im ersten Lauf entsprachen die Warnungen den 188 der Referenz. Der finale inkrementelle Lauf meldete 3 bekannte Warnungen. 197 Artefakte und AMD64-Header von EXE und XR-DLLs sind geprüft. Der SHA-256-Wert der ursprünglichen `alpha.2`-EXE blieb gleich. Bericht unter `BuildLogs/0.1.0-alpha.2/xr-tracking-test/`, EditMode-Lauf-ID `a2f7f2460843416bb952e99008bf87b5`.
 - Der separate Build unter `Builds/Windows/0.1.0-alpha.2-xr-tracking-test/` behält dieselbe technische Version. Der ursprüngliche `alpha.2` bleibt als Vergleich erhalten. Die physische Wiederholungsprüfung für das Kopftracking ist bestanden. Die vollständige Abnahme von NG-008 und NG-009 steht aus. [Prüfschritte](docs/CONTROLLER_INPUT.md#nachprüfung-kopftracking)
 
+### Lokale Handschuh-Ausrichtung für NG-009
+
+- Im Quest-3-Test folgten die Handschuhe den Controllern, die Finger zeigten zum Benutzer. Die Rotation der Modellinstanzen wurde um 180° um die lokale Grip-Z-Achse korrigiert. Die Controller-Anker und die Kopftracking-Architektur bleiben unverändert. Die frühere und die neue Rotation sind dokumentiert. [Ausrichtung und Kalibrierung](docs/CONTROLLER_INPUT.md#handschuhe-und-fingerpose)
+- 35 von 35 EditMode-Tests bestanden. Die neuen Fälle prüfen die Zeigegeste an beiden gedrehten Ankern und das Ausblenden bei Trackingverlust. OpenXR Project Validation meldete 0 Fehler und 2 bekannte optionale Hinweise. Testlauf `798ca6c008c24943b666bbde487a656d`.
+- Der separate Windows-x86-64-Testbuild `build_b83091a822c7` meldete 0 Fehler und 188 Warnungen, entsprechend dem letzten vollständigen Build. Die 197 BuildReport-Dateien und die AMD64-Header wurden geprüft. Ausgabe unter `Builds/Windows/0.1.0-alpha.2-glove-orientation-test/`. Die physische Prüfung von Fingerrichtung, Handrücken, Handfläche und Daumenseite bleibt offen.
+
 ## Verifikation von NG-007
 
 - Der Editor meldete erfolgreiche Skriptkompilierung. Unity bestätigte Direct3D 11, Single Pass Instanced, `PC_RPAsset` und OpenXR als einzigen Standalone-Loader mit Initialisierung beim Start. Die OpenXR Project Validation fand 0 Fehler und 2 optionale Hinweise zu PoseControl und StickControl. Windows meldete SteamVR als aktive x64-OpenXR-Runtime.

@@ -93,6 +93,42 @@ namespace NeuroGrid.Tests.EditMode
             }
         }
 
+        [TestCase("Left")]
+        [TestCase("Right")]
+        public void PointingFollowsCorrectedGripAxesThroughControllerMotion(string side)
+        {
+            var scene = EditorSceneManager.OpenPreviewScene("Assets/NeuroGrid/Scenes/XRTestScene.unity");
+            try
+            {
+                var origin = System.Array.Find(scene.GetRootGameObjects(), go => go.name == "XR Origin");
+                var trackingSpace = origin.transform.Find("Camera Floor Offset");
+                var visual = GetVisual(trackingSpace, side);
+                var anchor = trackingSpace.Find($"{side} Controller").GetComponent<ControllerAnchor>();
+                var position = new Vector3(0.24f, 1.3f, 0.62f);
+                var rotation = Quaternion.Euler(27f, 49f, -18f);
+                var state = new ControllerState(true, new Pose(position, rotation),
+                    0, 0, default, false, true, false, false);
+                anchor.ApplyPose(true, state);
+                visual.Apply(HandPose.FromInput(state.Trigger, state.Grip, state.PrimaryButton));
+
+                var hand = visual.transform;
+                var indexBase = hand.Find("Palm/Index");
+                var tip = indexBase.Find("Middle Joint/Tip Joint");
+                var direction = (tip.position - indexBase.position).normalized;
+                Assert.That(Vector3.Dot(direction, rotation * Vector3.down), Is.GreaterThan(0.99f));
+                Assert.That(hand.position, Is.EqualTo(anchor.transform.position));
+                Assert.That(anchor.transform.localPosition, Is.EqualTo(position));
+                Assert.That(Quaternion.Angle(anchor.transform.localRotation, rotation), Is.LessThan(0.05f));
+
+                anchor.ApplyPose(true, default);
+                Assert.That(hand.gameObject.activeInHierarchy, Is.False);
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
+        }
+
         private static CybergloveVisual GetVisual(Transform trackingSpace, string side)
         {
             var content = trackingSpace.Find($"{side} Controller/Tracked Content");
@@ -107,17 +143,17 @@ namespace NeuroGrid.Tests.EditMode
             return visual;
         }
 
-        private static void CheckGripAlignment(CybergloveVisual visual, float dorsalSign)
+        private static void CheckGripAlignment(CybergloveVisual visual, float thumbSide)
         {
             var hand = visual.transform;
             Assert.That(hand.localScale, Is.EqualTo(Vector3.one));
             Assert.That(hand.localPosition, Is.EqualTo(Vector3.zero));
-            Assert.That(Vector3.Dot(hand.localRotation * Vector3.forward, Vector3.up), Is.GreaterThan(0.999f));
-            Assert.That(Vector3.Dot(hand.localRotation * Vector3.up, Vector3.right * dorsalSign), Is.GreaterThan(0.999f));
+            Assert.That(Vector3.Dot(hand.localRotation * Vector3.forward, Vector3.down), Is.GreaterThan(0.999f));
+            Assert.That(Vector3.Dot(hand.localRotation * Vector3.up, Vector3.left * thumbSide), Is.GreaterThan(0.999f));
             var thumb = hand.Find("Palm/Thumb");
             var pinky = hand.Find("Palm/Pinky");
-            Assert.That(dorsalSign * thumb.localPosition.x, Is.GreaterThan(0f));
-            Assert.That(dorsalSign * pinky.localPosition.x, Is.LessThan(0f));
+            Assert.That(thumbSide * thumb.localPosition.x, Is.GreaterThan(0f));
+            Assert.That(thumbSide * pinky.localPosition.x, Is.LessThan(0f));
             Assert.That(Vector3.Dot(hand.localRotation * (thumb.localPosition - pinky.localPosition), Vector3.forward),
                 Is.GreaterThan(0.05f));
         }

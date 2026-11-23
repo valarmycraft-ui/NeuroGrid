@@ -29,7 +29,16 @@ Die Diagnose erscheint mit der linken Menütaste, sofern verfügbar, oder **F8**
 
 Unter `Assets/NeuroGrid/XR/Persona` liegen austauschbare linke und rechte Prefabs mit `HandRoot / Palm / Thumb, Index, Middle, Ring, Pinky`. Der Daumen hat zwei, die übrigen Finger haben je drei Gelenke. Die leichten, texturlosen Meshes nutzen gefaste Graphit- und Metallplatten über mattschwarzen Gelenken, cyanfarbene Leiterbahnen und einen kleinen violetten Akzent an der Manschette.
 
-Modellachsen sind +Z zu den Fingerspitzen und +Y zum Handrücken. In Unitys Grip-Koordinaten zeigt +Z zur Daumenseite und +Y zu den ausgestreckten Fingern. Der Handrücken zeigt links nach +X und rechts nach −X. Die Rotation für diese Ausrichtung sitzt am Prefab-Exemplar unter dem Anker und lässt sich beim Modelltausch kalibrieren. Die tatsächliche Passung zu den Griffen bleibt Teil der Headset-Abnahme. [OpenXR-Spezifikation zur Grip-Pose](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#semantic-paths-grip-pose)
+Die Modellachsen zeigen mit +Z zu den Fingerspitzen und mit +Y zum Handrücken. Im bisher verwendeten Offset zeigte das Modell-+Z zu Grip-+Y. Im Quest-3-Test wiesen die Finger dadurch zum Benutzer. Die Korrektur dreht beide Modelle um 180° um die lokale Grip-Z-Achse. Damit zeigt Modell-+Z zu Grip-−Y. Die Richtung vom kleinen Finger zum Daumen behält ihre positive Grip-Z-Komponente. Der Handrücken zeigt links zu Grip-−X und rechts zu Grip-+X. Die Handflächen weisen jeweils in die Gegenrichtung. [OpenXR-Spezifikation zur Grip-Pose](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#semantic-paths-grip-pose)
+
+| Exemplar in der XRTestScene | Bisherige Rotation X / Y / Z | Korrigierte Rotation X / Y / Z |
+| --- | --- | --- |
+| Left Cyberglove | 270° / 270° / 0° | 90° / 270° / 0° |
+| Right Cyberglove | 270° / 90° / 0° | 90° / 90° / 0° |
+
+Die Winkel sind die lokalen Euler-Winkel im Unity-Inspector. Zur Feinjustierung unter `XR Origin / Camera Floor Offset / Left Controller` bzw. `Right Controller / Tracked Content` das jeweilige Handschuh-Exemplar wählen und dessen **Transform > Rotation** ändern. Die Korrekturen sind separate Szenen-Overrides. Unity kann dieselbe Rotation mit äquivalenten Euler-Winkeln darstellen.
+
+Der separate Testbuild liegt unter `Builds/Windows/0.1.0-alpha.2-glove-orientation-test/NeuroGrid.exe`. In der Quest 3 beide Controller natürlich halten und auch nach innen und außen drehen. Fingerrichtung, Handrücken, Handfläche und Daumenseite mit der realen Hand vergleichen. Anschließend Point, Trigger, Grip und beide Lichtreaktionen prüfen. Bei einem verdeckten Controller soll der Handschuh bis zur Rückkehr gültigen Trackings verschwinden.
 
 - **Relaxed** hält bei neutralen Eingaben eine leichte Fingerkrümmung.
 - **Point** über X bzw. A streckt den Zeigefinger bei offenem Trigger. Die anderen Finger bleiben leicht gekrümmt.
