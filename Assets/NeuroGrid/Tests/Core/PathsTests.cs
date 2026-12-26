@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices;
+using NeuroGrid.Core;
+using NUnit.Framework;
+
+namespace NeuroGrid.Tests {
+  public class PathsTests {
+    [TestCase("C:/a/../b/", @"C:\b")]
+    [TestCase("c:/", @"C:\")]
+    [TestCase(@"C:\..\..\x", @"C:\x")]
+    [TestCase(@"C:\a\\b\.\c", @"C:\a\b\c")]
+    [TestCase(@"C:\a.\b ", @"C:\a.\b ")]
+    [TestCase(@"\\server\share", @"\\server\share")]
+    [TestCase(@"\\server\share\", @"\\server\share")]
+    [TestCase("//server/share/a/../../b", @"\\server\share\b")]
+    [TestCase(@"\\wsl.localhost\Ubuntu\home", @"\\wsl.localhost\Ubuntu\home")]
+    public void MakesPathsNormal(string path, string normal) => Assert.AreEqual(normal, Paths.Normalize(path));
+
+    [Test]
+    public void RefusesRelativeAndDevicePaths() {
+      foreach (var bad in new[] { null, "", "x", @"..\x", "C:x", "C:", @"\x", @"\\server", @"\\server\", @"\\\share\x", @"\\?\C:\x", "//?/C:/x", @"\\.\C:", @"\\.\PhysicalDrive0", @"\??\C:\x", @"\\..\share", "C:\\a\0b", @"C:\a:stream", @"C:\*", @"C:\a?\b", "https://example.com" }) {
+        Assert.AreEqual(Trouble.Invalid, Assert.Throws<FileTrouble>(() => Paths.Normalize(bad), bad).Kind);
+      }
+    }
+
+    [Test]
+    public void TakesPathsApart() {
+      Assert.AreEqual(new[] { @"C:\a", @"C:\", null, @"\\s\t", null }, new[] { @"C:\a\b", @"C:\a", @"C:\", @"\\s\t\a", @"\\s\t" }.Select(Paths.Parent));
+      Assert.AreEqual(new[] { "b.txt", "C:", "a", @"\\s\t" }, new[] { @"C:\a\b.txt", @"C:\", @"\\s\t\a", @"\\s\t" }.Select(Paths.Name));
+      Assert.AreEqual(new[] { @"C:\", @"C:\", @"\\s\t", @"\\s\t" }, new[] { @"C:\a\b", @"C:\", @"\\s\t\a\b", @"\\s\t" }.Select(Paths.RootOf));
+      Assert.AreEqual(new[] { true, false, true, false }, new[] { @"C:\", @"C:\a", @"\\s\t", @"\\s\t\a" }.Select(Paths.IsRoot));
+      Assert.AreEqual(new[] { @"C:\a", @"C:\a\b", @"\\s\t\a" }, new[] { Paths.Join(@"C:\", "a"), Paths.Join(@"C:\a", "b"), Paths.Join(@"\\s\t", "a") });
+      Assert.AreEqual(new[] { @"\\?\C:\", @"\\?\C:\a", @"\\?\UNC\s\t\", @"\\?\UNC\s\t\a" }, new[] { @"C:\", @"C:\a", @"\\s\t", @"\\s\t\a" }.Select(Paths.Raw));
+    }
+
+    [TestCase(@"C:\a\b", @"C:\A", true)]
+    [TestCase(@"C:\a", @"C:\", true)]
+    [TestCase(@"C:\ab", @"C:\a", false)]
+    [TestCase(@"C:\a", @"C:\a", false)]
+    [TestCase(@"C:\", @"C:\", false)]
+    [TestCase(@"\\s\t\a", @"\\s\t", true)]
+    [TestCase(@"\\s\tt\a", @"\\s\t", false)]
+    [TestCase(@"D:\a", @"C:\", false)]
+    public void KnowsWhatIsInside(string path, string folder, bool inside) => Assert.AreEqual(inside, Paths.IsInside(path, folder));
+
+    [Test]
+    public void SortsLikeTheExplorer() {
+      var names = new List<string> { "Zebra", "Ordner 10", "ordner 2", "Österreich", "Oslo", "Otto", "_neu", "Bild (10)", "Bild (9)", "bild", "10", "9", "a-b", "ab", "Straße", "Strasse 2" };
+      names.Sort(Paths.Compare);
+      Assert.AreEqual("_neu|9|10|a-b|ab|bild|Bild (9)|Bild (10)|ordner 2|Ordner 10|Oslo|Österreich|Otto|Straße|Strasse 2|Zebra", string.Join("|", names));
+      Assert.AreNotEqual(0, Paths.Compare("a", "A"));
+      Assert.AreNotEqual(0, Paths.Compare("a1", "a01"));
+      Assert.Less(Paths.Compare("", "a"), 0);
+      Assert.AreEqual(0, Paths.Compare("ab", new string("ab".ToCharArray())));
+    }
+
+    [Test]
+    public void SortsManyNamesQuickly() {
+      var random = new Random(1);
+      var names = Enumerable.Range(0, 100_000).Select(_ => $"IMG_{random.Next(1_000_000)}.jpg").ToList();
+      var clock = Stopwatch.StartNew();
+      names.Sort(Paths.Compare);
+      TestContext.WriteLine($"100.000 Namen in {clock.ElapsedMilliseconds} ms");
+      Assert.Less(clock.ElapsedMilliseconds, 5000);
+    }
+
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern int CompareStringOrdinal(string a, int aLength, string b, int bLength, bool ignoreCase);
+
+    [Test]
+    public void TellsNamesApartLikeWindows() {
+      foreach (var (one, two) in new[] { ("\u212b", "\u00e5"), ("\u212a", "k"), ("\u2126", "\u03c9"), ("ß", "ss"), ("a\u0308", "ä") }) Assert.IsFalse(Paths.Same(one, two), one);
+      Assert.IsTrue(Paths.Same("ÄÖÜ É Σ Я", "äöü é σ я"));
+      // Every Latin, Greek and Cyrillic letter against the other case of it. For the micro sign and the final sigma, .NET goes further than Windows.
+      foreach (var c in Enumerable.Range(' ', 0x514 - ' ').Select(c => (char)c).Where(c => c != '\u00b5' && c != '\u03c2' && (c < 0x180 || c >= 0x386 && c < 0x3d0 || c >= 0x400))) {
+        foreach (var other in new[] { char.ToUpperInvariant(c), char.ToLowerInvariant(c) }) {
+          Assert.AreEqual(CompareStringOrdinal(c.ToString(), 1, other.ToString(), 1, true) == 2, Paths.Same(c.ToString(), other.ToString()), $"{(int)c:x4} {(int)other:x4}");
+        }
+      }
+    }
+
+    [Test]
+    public void KnowsWhichNamesWindowsAccepts() {
+      foreach (var good in new[] { "a", "ä b.txt", ".gitignore", "console.txt", "com10", "a.b.c" }) Assert.AreEqual("", Names.Problem(good), good);
+      foreach (var bad in new[] { null, "", " ", "a.", "a ", "a/b", "a:b", "x?", "con", "NUL.txt", "Com1", "lpt9.a.b", "com¹", "nul .txt", "..", "\t", new string('a', 256) }) Assert.AreNotEqual("", Names.Problem(bad), bad);
+      Assert.AreEqual(("a.tar", ".gz"), Names.Split("a.tar.gz", false));
+      Assert.AreEqual((".gitignore", ""), Names.Split(".gitignore", false));
+      Assert.AreEqual("v1.2 (2)", Names.Numbered("v1.2", 2, true));
+      Assert.AreEqual("a (3).txt", Names.Numbered("a.txt", 3, false));
+      Assert.AreEqual("a.txt", Names.Numbered("a.txt", 1, false));
+    }
+
+    [TestCase("rechnung", "Alte Rechnung.pdf", true)]
+    [TestCase("märz rech", "Rechnung MÄRZ.pdf", true)]
+    [TestCase("märz", "Rechnung.pdf", false)]
+    [TestCase("ma\u0308rz", "März", true)]
+    [TestCase("märz", "Ma\u0308rz", true)]
+    [TestCase("*.pdf", "a.PDF", true)]
+    [TestCase("*.pdf", "a.pdf.txt", false)]
+    [TestCase("a?c", "abc", true)]
+    [TestCase("a.c", "abc", false)]
+    [TestCase("*.pdf alt", "uralt.pdf", true)]
+    [TestCase("(1)", "Kopie (1).txt", true)]
+    [TestCase("ab*", "a", false)]
+    [TestCase("", "egal", true)]
+    [TestCase("x", "\ud800x", true)]
+    public void MatchesNames(string query, string name, bool fits) => Assert.AreEqual(fits, Match.Matcher(query)(name));
+
+    [Test]
+    public void SeveralStarsDoNotTakeForever() {
+      var name = string.Concat(Enumerable.Repeat("ab", 120)) + ".txt";
+      var clock = Stopwatch.StartNew();
+      Assert.IsFalse(Match.Matcher("*?*?*?*?*?*?*?*z")(name));
+      Assert.IsTrue(Match.Matcher("*a*b*a*b*a*b*a*b*a*b*.txt")(name));
+      Assert.IsTrue(Match.Matcher("*.txt")(new string('ä', 250) + ".txt"));
+      Assert.Less(clock.ElapsedMilliseconds, 200);
+    }
+  }
+}

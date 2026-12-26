@@ -4,12 +4,7 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes:
-  - enabled: 1
-    path: Assets/NeuroGrid/Scenes/XRTestScene.unity
-    guid: edf2c2e2d8dd5634b87e99c45e4e7301
+  m_Scenes: []
   m_configObjects:
-    com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
-    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 896f7c5764ddbb44d86d26b50aabd1f9, type: 2}
-    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: ff0fca9af0b109841b363339e3052cda, type: 2}
-  m_UseUCBPForAssetBundles: 0
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: f10b1e9bf2d1c66408163eaf024fe5ff, type: 2}
+    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: d1a1d62a80f5e704aa86bd3505797322, type: 2}

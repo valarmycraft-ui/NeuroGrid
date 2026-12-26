@@ -1,0 +1,1 @@
+{ "name": "NeuroGrid.App", "rootNamespace": "NeuroGrid.App", "references": ["NeuroGrid.Core", "Unity.InputSystem", "Unity.InputSystem.ForUI", "Unity.TextMeshPro", "Unity.XR.Management", "Unity.XR.OpenXR"], "autoReferenced": true, "includePlatforms": [], "excludePlatforms": [] }

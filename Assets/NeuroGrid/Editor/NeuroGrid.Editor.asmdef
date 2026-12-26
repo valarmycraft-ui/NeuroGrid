@@ -1,0 +1,1 @@
+{ "name": "NeuroGrid.Editor", "rootNamespace": "NeuroGrid.Editor", "references": ["NeuroGrid.Core", "NeuroGrid.App", "Unity.XR.Management", "Unity.XR.Management.Editor", "Unity.XR.OpenXR", "Unity.XR.OpenXR.Editor"], "includePlatforms": ["Editor"] }

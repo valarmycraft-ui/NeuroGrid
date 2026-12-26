@@ -1,8 +1,0 @@
-{
-    "name": "NeuroGrid.FileSystem.Simulated",
-    "rootNamespace": "NeuroGrid.FileSystem.Simulated",
-    "references": ["NeuroGrid.Core"],
-    "autoReferenced": false,
-    "overrideReferences": true,
-    "noEngineReferences": true
-}

@@ -1,0 +1,103 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace NeuroGrid.Core {
+  /// <summary>
+  /// Reads the entries of a folder one after the other, without memory for each of them. Blocks, so only for background threads.
+  /// Can be opened again for the next folder. What it says about an entry is valid until the next call of Next.
+  /// </summary>
+  sealed unsafe class FolderReader : IDisposable {
+    Win32.FindData data;
+    IntPtr find = Win32.Invalid;
+    bool first;
+    char[] path = new char[600];
+
+    /// <summary>Why it could not be opened, or could not be read to the end. 0 if all went well.</summary>
+    public int Error { get; private set; }
+
+    public bool Open(string folder) {
+      Dispose();
+      // Written by hand, because searching and measuring open hundreds of thousands of folders, and strings for each of them would keep the garbage collector busy.
+      var skip = folder[0] == '\\' ? 1 : 0;
+      var prefix = skip == 1 ? "\\\\?\\UNC" : "\\\\?\\";
+      var length = prefix.Length + folder.Length - skip;
+      if (path.Length < length + 3) path = new char[length + 200];
+      prefix.CopyTo(0, path, 0, prefix.Length);
+      folder.CopyTo(skip, path, prefix.Length, folder.Length - skip);
+      if (path[length - 1] != '\\') path[length++] = '\\';
+      path[length++] = '*';
+      path[length] = '\0';
+      fixed (char* p = path) fixed (Win32.FindData* d = &data) find = Win32.FindFirstFileExW(p, 1, d, 0, IntPtr.Zero, 2);
+      Error = find == Win32.Invalid ? Marshal.GetLastWin32Error() : 0;
+      first = Error == 0;
+      if (Error == Win32.FileNotFound || Error == Win32.PathNotFound || Error == Win32.NoMoreFiles) {
+        // An empty drive has not even "." inside, and below a file nothing can be found either.
+        var attributes = Win32.GetFileAttributesW(Paths.Raw(folder));
+        if (attributes != Win32.NoAttributes) {
+          if ((attributes & Win32.AttributeFolder) == 0) Error = Win32.NotAFolder;
+          // Otherwise it is a link that leads nowhere.
+          else if ((attributes & Win32.AttributeReparse) == 0) Error = 0;
+        }
+      }
+      return Error == 0;
+    }
+
+    /// <summary>False at the end. Then Error tells whether it was really the end.</summary>
+    public bool Next() {
+      if (find == Win32.Invalid) return false;
+      do {
+        if (first) {
+          first = false;
+        } else {
+          int more;
+          fixed (Win32.FindData* d = &data) more = Win32.FindNextFileW(find, d);
+          if (more == 0) {
+            var error = Marshal.GetLastWin32Error();
+            Error = error == Win32.NoMoreFiles ? 0 : error;
+            Dispose();
+            return false;
+          }
+        }
+      } while (IsDots());
+      return true;
+    }
+
+    public ReadOnlySpan<char> Name {
+      get {
+        var all = MemoryMarshal.CreateReadOnlySpan(ref data.Name[0], 260);
+        return all.Slice(0, all.IndexOf('\0'));
+      }
+    }
+    public bool IsLink => Win32.IsLink(data.Attributes, data.Tag);
+    public bool IsFolder => (data.Attributes & Win32.AttributeFolder) != 0;
+    public bool Hidden => (data.Attributes & Win32.AttributeHidden) != 0;
+    /// <summary>Bytes of a file. 0 for folders and links.</summary>
+    public long Size => IsFolder || IsLink ? 0 : Win32.Size(data.SizeHigh, data.SizeLow);
+    public DateTime Modified => Win32.Time(data.Modified);
+    /// <summary>As Windows counts it.</summary>
+    public long ModifiedTime => data.Modified;
+
+    /// <summary>`start` is the folder with a backslash at the end.</summary>
+    public Entry Entry(string start) {
+      var name = Name.ToString();
+      return new Entry {
+        Path = start + name,
+        Name = name,
+        IsFolder = IsFolder,
+        IsLink = IsLink,
+        OnlineOnly = Win32.IsOnlineOnly(data.Attributes) && !IsLink,
+        Hidden = Hidden,
+        Size = IsFolder || IsLink ? -1 : Size,
+        Modified = Modified,
+        Created = Win32.Time(data.Created),
+      };
+    }
+
+    public void Dispose() {
+      if (find != Win32.Invalid) Win32.FindClose(find);
+      find = Win32.Invalid;
+    }
+
+    bool IsDots() => data.Name[0] == '.' && (data.Name[1] == '\0' || data.Name[1] == '.' && data.Name[2] == '\0');
+  }
+}

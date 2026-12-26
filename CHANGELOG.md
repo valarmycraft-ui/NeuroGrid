@@ -1,5 +1,11 @@
 # Änderungsprotokoll
 
+## Zweig feature/neurogrid-app · Entwicklung
+
+- Bedienkonzept als eigenständiges Programm umgesetzt: Matrix Hub, Räume mit AlphaShelves, DataExpand und DataCollapse, Aktionsrad, Hand-HUD, DataBag, DataFlow, DataScan, DataInspect, DataRecycler, DataCompressor, Spatial Atlas und Spatial Reset.
+- Die Dateilogik stammt aus dem Projekt Filewalker, von TypeScript nach C# übertragen.
+- Unity 6000.7.1f1 mit Built-in Render Pipeline statt URP. Vorlagenreste, simulierter Provider und XR-Testszene sind auf diesem Zweig entfernt, die Cyberhandschuhe übernommen.
+
 ## 0.1.0-alpha.2 · Entwicklung
 
 - Phase 1B auf Windows 11 mit Quest 3 und SteamVR/OpenXR funktional abgenommen. NG-007 startet wiederholt mit raumfester Welt ohne F8. NG-008 und NG-009 sind für Controllersteuerung, korrekt ausgerichtete Cyberhandschuhe und Fingeranimationen praktisch bestätigt.

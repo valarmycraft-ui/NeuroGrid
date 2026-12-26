@@ -1,7 +1,1 @@
-{
-    "name": "NeuroGrid.Core",
-    "rootNamespace": "NeuroGrid.Core",
-    "autoReferenced": false,
-    "overrideReferences": true,
-    "noEngineReferences": true
-}
+{ "name": "NeuroGrid.Core", "rootNamespace": "NeuroGrid.Core", "references": [], "autoReferenced": true, "noEngineReferences": true, "allowUnsafeCode": true, "includePlatforms": [], "excludePlatforms": [] }
