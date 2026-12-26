@@ -32,8 +32,10 @@ namespace NeuroGrid.App {
         // The pointer may leave the window while something is dragged.
         inside = inside && (mouse.leftButton.isPressed || mouse.middleButton.isPressed) || screen.Contains(at) && (Application.isFocused || Simulation.Active);
         input.Present = inside;
-        input.Trigger = mouse.leftButton.isPressed && !looking ? 1 : 0;
-        input.Grip = mouse.middleButton.isPressed ? 1 : 0;
+        // On a slow computer a short click begins and ends between two pictures. The input system only notices that if it is asked every time.
+        var (left, middle) = (mouse.leftButton.wasPressedThisFrame, mouse.middleButton.wasPressedThisFrame);
+        input.Trigger = (left || mouse.leftButton.isPressed) && !looking ? 1 : 0;
+        input.Grip = middle || mouse.middleButton.isPressed ? 1 : 0;
         var wheel = mouse.scroll.ReadValue().y;
         // Windows counts 120 for each notch, unless the input system already took care of that.
         input.Wheel = Mathf.Abs(wheel) >= 20 ? wheel / 120 : wheel;

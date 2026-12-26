@@ -25,6 +25,7 @@ namespace NeuroGrid.App {
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Create() {
+      if (!Application.isEditor && OnlyOne.ShowOther()) TerminateProcess(GetCurrentProcess(), 0);
       instance = new GameObject("Main").AddComponent<Main>();
       DontDestroyOnLoad(instance.gameObject);
       Application.wantsToQuit += MayQuit;
@@ -98,6 +99,7 @@ namespace NeuroGrid.App {
         }
       }
       saved = true;
+      OnlyOne.LetGo();
     }
     static volatile bool saved;
 

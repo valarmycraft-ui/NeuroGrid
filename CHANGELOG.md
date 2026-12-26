@@ -1,6 +1,12 @@
 # Änderungsprotokoll
 
-## Zweig feature/neurogrid-app · Entwicklung
+## 0.2.0 · Entwicklung
+
+- `tools/pack.ps1` macht eine einzige Datei zum Weitergeben, mit eigenem Programmsymbol.
+- Unity sendet keine Statistik mehr über den Computer.
+- Erster Start ohne Brille: verständlicher Hinweis, passende Fenstergröße, Sprache wie in Windows, Einführung besser zu finden und zu lesen.
+- Ein zweiter Start holt das offene Fenster nach vorn, statt Einstellungen zu überschreiben.
+- Kurze Klicks gehen auf langsamen Computern nicht mehr verloren.
 
 - Bedienkonzept als eigenständiges Programm umgesetzt: Matrix Hub, Räume mit AlphaShelves, DataExpand und DataCollapse, Aktionsrad, Hand-HUD, DataBag, DataFlow, DataScan, DataInspect, DataRecycler, DataCompressor, Spatial Atlas und Spatial Reset.
 - Die Dateilogik stammt aus dem Projekt Filewalker, von TypeScript nach C# übertragen.

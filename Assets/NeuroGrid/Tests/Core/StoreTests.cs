@@ -29,7 +29,9 @@ namespace NeuroGrid.Tests {
     [Test] public void Begins_with_defaults_and_writes_nothing_by_itself() {
       using (var store = new Store(folder.Path)) {
         var settings = store.Settings;
-        Assert.IsFalse(settings.English || settings.LeftHanded || settings.Seated || settings.SmoothMove || settings.SmoothTurn || settings.ReducedEffects || settings.Ambience || settings.ShowHidden || settings.FoldersMeasured || settings.TutorialDone);
+        Assert.AreEqual(!Win32.SpeaksGerman, settings.English);
+        Assert.IsTrue(store.Fresh);
+        Assert.IsFalse(settings.LeftHanded || settings.Seated || settings.SmoothMove || settings.SmoothTurn || settings.ReducedEffects || settings.Ambience || settings.ShowHidden || settings.FoldersMeasured || settings.TutorialDone);
         Assert.IsTrue(settings.Vignette && settings.Sounds);
         Assert.AreEqual((30f, WarpLevel.Comfort, 0f, 0.5f), (settings.TurnStep, settings.Warp, settings.HeightOffset, settings.Volume));
         Assert.AreEqual(new View(), settings.DefaultView);
@@ -63,6 +65,7 @@ namespace NeuroGrid.Tests {
       Assert.AreEqual(new[] { "settings.json" }, Directory.GetFiles(folder.Path).Select(Path.GetFileName));
       using (var store = new Store(folder.Path)) {
         var settings = store.Settings;
+        Assert.IsFalse(store.Fresh);
         Assert.IsTrue(L.English && settings.English && settings.LeftHanded && settings.ShowHidden && settings.TutorialDone && !settings.Vignette && !settings.Seated);
         Assert.AreEqual((-0.15f, 45f, WarpLevel.Intense, 0f), (settings.HeightOffset, settings.TurnStep, settings.Warp, settings.Volume));
         Assert.AreEqual(new View(GroupBy.Age, SortBy.Size, true, true), settings.DefaultView);
@@ -91,7 +94,7 @@ namespace NeuroGrid.Tests {
       File.WriteAllText(SettingsFile, text);
       File.WriteAllText(MemoryFile, text);
       using (var store = new Store(folder.Path)) {
-        Assert.IsFalse(store.Settings.Seated);
+        Assert.IsFalse(store.Settings.Seated || store.Fresh);
         Assert.IsNotNull(store.Failure);
         store.Settings.Seated = true;
         store.Save();

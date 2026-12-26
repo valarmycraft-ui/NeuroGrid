@@ -58,7 +58,7 @@ namespace NeuroGrid.App {
           Text = () => L.T("Deine Ordner sind hier Räume. Kisten sind Unterordner, goldene Karten in den Regalen sind Dateien. Ich zeige dir in drei Minuten die wichtigsten Handgriffe.",
             "Your folders are rooms here. Crates are subfolders, golden cards on the shelves are files. In three minutes I show you what matters most.") },
         new Lesson { Icon = Icon.Person, Title = () => L.T("Bewegen", "Moving"),
-          Text = () => Mouse ? L.T($"Geh mit W A S D zum leuchtenden Kreis {GoalSide} am Boden. Zum Umsehen halt die rechte Maustaste und zieh.", $"Walk to the glowing circle on the floor {GoalSide} with W A S D. To look around, hold the right mouse button and drag.")
+          Text = () => Mouse ? L.T($"Halt die rechte Maustaste und zieh, um dich umzusehen. Dicht {GoalSide} am Boden leuchtet ein Kreis, sieh dafür nach unten. Geh mit W A S D dorthin.", $"Hold the right mouse button and drag to look around. Close {GoalSide} a circle glows on the floor, so look down. Walk there with W A S D.")
             : L.T($"Schieb einen Stick nach vorn, ziel auf den leuchtenden Kreis {GoalSide} am Boden und lass los. Zur Seite geschoben dreht der Stick dich.", $"Push a stick forward, aim at the glowing circle on the floor {GoalSide} and let go. Pushed aside the stick turns you."),
           Done = () => (Ng.Rig.Feet - goal).magnitude < GoalNear },
         new Lesson { Icon = Icon.Drive, Title = () => L.T("Einklinken", "Jacking in"), InHub = true,
@@ -255,12 +255,17 @@ namespace NeuroGrid.App {
 
     /// <summary>On a screen looking around takes it out of the picture, in VR the user may have turned round.</summary>
     void Follow(float dt) {
-      var away = Vector3.Angle(Ng.Rig.Head.forward, board.At.position - Ng.Rig.Head.position);
-      var most = Mouse ? Ng.Rig.Camera.fieldOfView / 2 * Mathf.Max(1, Ng.Rig.Camera.aspect) * 0.9f : AsideDegrees;
-      aside = away > most || (board.At.position - Ng.Rig.Head.position).magnitude > 2 ? aside + dt : 0;
+      var away = Mouse ? !InPicture(-1) || !InPicture(1) : Vector3.Angle(Ng.Rig.Head.forward, board.At.position - Ng.Rig.Head.position) > AsideDegrees;
+      aside = away || (board.At.position - Ng.Rig.Head.position).magnitude > 2 ? aside + dt : 0;
       if (aside < AsideSeconds) return;
       aside = 0;
       Place();
+    }
+
+    /// <summary>Whether its left (-1) or right (1) edge can be seen, so that the text can be read.</summary>
+    bool InPicture(int edge) {
+      var at = Ng.Rig.Camera.WorldToViewportPoint(board.At.TransformPoint(new Vector3(edge * Width / 2, 0, 0)));
+      return at.z > 0 && at.x > -0.02f && at.x < 1.02f;
     }
   }
 }

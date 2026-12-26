@@ -101,6 +101,7 @@ namespace NeuroGrid.Core {
 
     /// <summary>Whether Windows speaks the language that is set here.</summary>
     public static bool SpeaksAlike => (GetUserDefaultUILanguage() & 0x3ff) == (L.English ? 9 : 7);
+    public static bool SpeaksGerman => (GetUserDefaultUILanguage() & 0x3ff) == 7;
 
     /// <summary>What Windows calls this type of file, in the language of Windows. Goes by the name only and does not touch the file.</summary>
     public static string TypeName(string name, bool folder) {

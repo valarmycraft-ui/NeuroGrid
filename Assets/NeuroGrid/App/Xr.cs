@@ -39,8 +39,8 @@ namespace NeuroGrid.App {
     /// <summary>What the user should know about it, "" if there is nothing to say.</summary>
     public static string Reason => State switch {
       XrState.Starting => L.T("Suche die Brille …", "Looking for the headset …"),
-      XrState.NoHeadset => L.T("Keine Brille gefunden. Verbinde die Quest mit dem PC (Virtual Desktop, Quest Link oder Steam Link), setz sie auf und versuch es noch einmal.",
-        "No headset found. Connect the Quest to the PC (Virtual Desktop, Quest Link or Steam Link), put it on and try again."),
+      XrState.NoHeadset => L.T("Keine Brille gefunden. Das macht nichts: Alles geht auch hier am Bildschirm mit Maus und Tastatur. Für VR verbinde die Quest mit dem PC (Virtual Desktop, Quest Link oder Steam Link) und setz sie auf.",
+        "No headset found. That is fine: everything also works here on the screen with mouse and keyboard. For VR connect the Quest to the PC (Virtual Desktop, Quest Link or Steam Link) and put it on."),
       XrState.NoAnswer => L.T("Das VR-System hat nicht geantwortet. Beende SteamVR und versuch es noch einmal.", "The VR system did not answer. Close SteamVR and try again."),
       XrState.Lost => L.T("Die Verbindung zur Brille ist weg. Du kannst hier am Bildschirm weiterarbeiten.", "The headset is gone. You can go on here on the screen."),
       _ => "",

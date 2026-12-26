@@ -35,6 +35,7 @@ namespace NeuroGrid.App {
       while (!store.IsCompleted) yield return null;
       Ng.Store = store.Result;
       L.English = Ng.Settings.English;
+      if (Ng.Store.Fresh && !Simulation.Active) yield return FitWindow();
       Ng.Jobs = new Jobs();
       Ng.Selection = new Selection();
       Ng.Bag = new Bag();
@@ -56,7 +57,7 @@ namespace NeuroGrid.App {
       Try("Dialogs", () => { var part = new Dialogs(); Ng.Dialogs = part; Add("Dialogs", part.Update, part); });
       Try("Hub", () => { var part = new Hub(); Ng.Hub = part; Add("Hub", part.Update, part); });
       Try("Crates", () => { var part = new Crates(); Ng.Crates = part; Add("Crates", part.Update, part); });
-      Try("Rooms", () => { var part = new Rooms(); Ng.Rooms = part; Add("Rooms", part.Update, part); });
+      Try("Rooms", () => { var part = new Rooms(); Ng.Rooms = part; part.Changed += XrBoard.Moved; Add("Rooms", part.Update, part); });
       Try("Overview", () => { var part = new Overview(); Ng.Overview = part; Add("Overview", part.Update, part); });
       Try("Atlas", () => { var part = new Atlas(); Ng.Atlas = part; Add("Atlas", part.Update, part); });
       Try("Transfers", () => { var part = new Transfers(); Ng.Transfers = part; Add("Transfers", part.Update, part); });
@@ -82,6 +83,21 @@ namespace NeuroGrid.App {
       while (Ng.Rooms.Busy) yield return null;
       if (wanted != null) Ng.Rooms.Enter(wanted);
       _ = TellLeftovers();
+    }
+
+    /// <summary>At the very first start the window gets a size that suits the screen. After that Unity keeps the one the user gave it.</summary>
+    static IEnumerator FitWindow() {
+      if (Screen.fullScreenMode != FullScreenMode.Windowed || Environment.GetCommandLineArgs().Contains("-screen-width")) yield break;
+      var display = Screen.mainWindowDisplayInfo;
+      var area = display.workArea;
+      // The rest is for the title bar and the edges.
+      var height = area.height * 86 / 100;
+      var width = Mathf.Min(area.width * 90 / 100, height * 16 / 9);
+      if (width < 640 || height < 360) yield break;
+      Screen.SetResolution(width, height, FullScreenMode.Windowed);
+      yield return null;
+      yield return null;
+      yield return Screen.MoveMainWindowTo(display, new Vector2Int(area.x + (area.width - width) / 2, area.y + (area.height - height) / 2));
     }
 
     /// <summary>If NeuroGrid or the computer went down in the middle of a copy, half of it is still there and takes up space. Nobody would find it by themselves.</summary>

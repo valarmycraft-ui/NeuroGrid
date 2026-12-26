@@ -20,6 +20,8 @@ NeuroGrid ist ein räumlicher Dateimanager für Windows 11 und PCVR. Laufwerke s
 | `--vr` | bezieht SteamVR immer mit ein und startet es, wenn nötig |
 | `"D:\Fotos"` | beginnt in diesem Ordner |
 
+Ist NeuroGrid schon offen, holt ein weiterer Start ohne Angaben das offene Fenster nach vorn.
+
 Beim ersten Start führt eine kurze Einführung durch die Handgriffe. Sie lässt sich überspringen und mit F1 oder im Menü unter „Mehr“ wiederholen.
 
 ## Bedienung
@@ -59,6 +61,16 @@ Einstellungen und die Anordnung der Räume liegen in `%APPDATA%\NeuroGrid`. Es g
 - ZIP ist das einzige Archivformat. MKV-Filme und Dateien, die nur online in OneDrive liegen, haben keine Vorschau.
 - DataScan zeigt höchstens 5000 Treffer.
 - Lesbarkeit, Greifgefühl und Bildrate sind in der Brille noch nicht geprüft, ebenso echte USB-Sticks und fremde Netzwerkordner.
+
+## Weitergeben
+
+```powershell
+.\tools\pack.ps1
+```
+
+Das macht aus dem gebauten Programm eine einzige Datei: `Release\NeuroGrid-Setup.exe`. Sie richtet NeuroGrid mit einem Doppelklick und ohne Administratorrechte ein, startet es und legt ein Symbol auf den Desktop. Eine neue Fassung wird einfach darüber installiert. Entfernen geht über die Windows-Einstellungen unter Apps, die eigenen Einstellungen in `%APPDATA%\NeuroGrid` bleiben dabei stehen. Zum Packen wird NSIS gebraucht (`winget install NSIS.NSIS`).
+
+Die Datei ist nicht signiert. Windows warnt deshalb beim Öffnen: „Weitere Informationen“, dann „Trotzdem ausführen“. Ist die Intelligente App-Steuerung von Windows 11 eingeschaltet, blockiert sie das Programm womöglich ganz.
 
 ## Entwickeln
 

@@ -171,7 +171,7 @@ namespace NeuroGrid.App {
       (heading.Icon, heading.IconColor) = (ranks[grave ? 1 : 0], question.Tint);
       answers.Clear();
       // Beside each other if they all fit, or else below each other.
-      var room = (QuestionWidth - 2 * Ui.Pad - Ui.Gap * (list.Length - 1)) / list.Length - 0.075f - (Ng.Rig is { Desktop: true } ? 0.05f : 0);
+      var room = (QuestionWidth - 2 * Ui.Pad - Ui.Gap * (list.Length - 1)) / list.Length - 0.075f - (Ng.Rig is { Desktop: true } ? grave ? 0.09f : 0.05f : 0);
       var fits = list.Length < 4 && Array.TrueForAll(list, answer => Look.Width(answer.Text) * Ui.Size <= room);
       var into = fits ? answers.Row() : answers;
       var first = Array.FindIndex(list, answer => !answer.Grave);
@@ -181,7 +181,8 @@ namespace NeuroGrid.App {
         var button = into.Button(answer.Grave ? Icon.Warning : i == last && list.Length > 1 ? Icon.Cross : Icon.Check, () => answer.Text, () => Finish(answer.Run));
         button.Grave = answer.Grave;
         if (!answer.Grave) button.Tint = Look.Cyan;
-        var key = i == last && last > 0 ? "Esc" : i == first ? L.T("Eingabe", "Enter") : "";
+        // Whoever knows Windows presses Delete and Enter, and should see that this does not delete.
+        var key = i == last && last > 0 ? i == first ? L.T("Eingabe / Esc", "Enter / Esc") : "Esc" : i == first ? L.T("Eingabe", "Enter") : "";
         button.Note = () => Key(key);
       }
       // Whoever just presses Enter or goes back must not change anything by that.

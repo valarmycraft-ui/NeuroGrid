@@ -14,7 +14,8 @@ namespace NeuroGrid.Core {
   public sealed class Store : IDisposable {
     private const int Delay = 700;
 
-    internal static string DefaultFolder {
+    /// <summary>Where they are kept.</summary>
+    public static string DefaultFolder {
       get {
         var folder = Environment.GetEnvironmentVariable("NEUROGRID_DATA");
         return Path.GetFullPath(string.IsNullOrEmpty(folder) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeuroGrid") : folder);
@@ -24,6 +25,8 @@ namespace NeuroGrid.Core {
     public readonly string Folder;
     public Settings Settings { get; private set; }
     public readonly Memory Memory;
+    /// <summary>NeuroGrid was never used here before.</summary>
+    public readonly bool Fresh;
     /// <summary>After Save(), on the same thread. Not for the memory.</summary>
     public event Action Changed;
 
@@ -40,7 +43,10 @@ namespace NeuroGrid.Core {
       timer = new Timer(_ => Flush());
       settingsFile = new StoreFile(Path.Combine(Folder, "settings.json"));
       memoryFile = new StoreFile(Path.Combine(Folder, "memory.json"));
-      Settings = Settings.FromJson(settingsFile.Read());
+      var saved = settingsFile.Read();
+      Settings = Settings.FromJson(saved);
+      if (saved == null) Settings.English = !Win32.SpeaksGerman;
+      Fresh = saved == null && settingsFile.Failure == null;
       Memory = new Memory(() => {
         Interlocked.Exchange(ref memoryLeft, 1);
         Later();

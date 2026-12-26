@@ -156,7 +156,14 @@ namespace NeuroGrid.App {
 
     async Task OpenFilm(int mine) {
       var file = path;
-      var angle = await Task.Run(() => InspectDecoder.TurnOf(file));
+      int angle;
+      try {
+        angle = await Task.Run(() => InspectDecoder.TurnOf(file));
+      } catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) {
+        // There are editions of Windows that cannot play anything.
+        if (mine == turn) Fail(FilmProblem);
+        return;
+      }
       if (mine != turn) return;
       Turn = angle;
       video = source.gameObject.AddComponent<VideoPlayer>();

@@ -17,6 +17,7 @@ namespace NeuroGrid.Editor {
 /// <summary>Sets up the project and builds the program. Started by tools/build.ps1, nothing has to be clicked in the editor.</summary>
 public static class AppBuild {
   const string Scene = "Assets/Start.unity", XrFolder = "Assets/XR", XrSettings = XrFolder + "/XRGeneralSettings.asset";
+  const string Icon = "Assets/NeuroGrid/App/AppIcon.png";
   const string Loader = "UnityEngine.XR.OpenXR.OpenXRLoader";
   const BuildTargetGroup Group = BuildTargetGroup.Standalone;
 
@@ -37,7 +38,11 @@ public static class AppBuild {
     PlayerSettings.SetManagedStrippingLevel(UnityEditor.Build.NamedBuildTarget.Standalone, ManagedStrippingLevel.Disabled);
     var player = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0]);
     player.FindProperty("activeInputHandler").intValue = 1;
+    // Unity would send statistics about the computer. NeuroGrid sends nothing.
+    player.FindProperty("submitAnalytics").boolValue = false;
     player.ApplyModifiedPropertiesWithoutUndo();
+
+    PrepareIcon();
 
     // Names use them, but nothing in the scene refers to them.
     var graphics = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset")[0]);
@@ -54,6 +59,20 @@ public static class AppBuild {
     if (!File.Exists(Scene)) EditorSceneManager.SaveScene(EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single), Scene);
     PrepareXr();
     AssetDatabase.SaveAssets();
+  }
+
+  static void PrepareIcon() {
+    var import = (TextureImporter)AssetImporter.GetAtPath(Icon);
+    if (import.textureCompression != TextureImporterCompression.Uncompressed || import.mipmapEnabled) {
+      import.textureCompression = TextureImporterCompression.Uncompressed;
+      import.mipmapEnabled = false;
+      import.alphaIsTransparency = true;
+      import.npotScale = TextureImporterNPOTScale.None;
+      import.SaveAndReimport();
+    }
+    var picture = AssetDatabase.LoadAssetAtPath<Texture2D>(Icon);
+    var target = UnityEditor.Build.NamedBuildTarget.Standalone;
+    PlayerSettings.SetIcons(target, Enumerable.Repeat(picture, PlayerSettings.GetIconSizes(target, IconKind.Application).Length).ToArray(), IconKind.Application);
   }
 
   static void PrepareXr() {
