@@ -33,15 +33,19 @@ namespace NeuroGrid.Core {
     readonly HashSet<string> mine = new HashSet<string>();
     HashSet<string> written = new HashSet<string>();
     FileStream file;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>Holds the lock on `file`. Each of several notes in one program has its own.</summary>
+    int lockFd = -1;
+#endif
 
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     const string Sign = "NeuroGrid-";
     static IntPtr sign;
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-    static string notesHome;
+    /// <summary>Where running programs and pending deletions are noted. Tests take it back before they remove that folder, or the next deletion would create it again.</summary>
+    internal static string notesHome;
     static FileStream delFile;
     static readonly List<(string From, string Temp)> pendingDeletes = new List<(string, string)>();
-    static int lockFd = -1;
     static int delLockFd = -1;
 #endif
 

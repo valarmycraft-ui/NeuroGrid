@@ -136,6 +136,9 @@ namespace NeuroGrid.Tests {
     }
 
     public void Dispose() {
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      TempNotes.notesHome = null;
+#endif
       Remove(Path);
 #if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
       if (!string.IsNullOrEmpty(sandboxDir)) Remove(sandboxDir);
