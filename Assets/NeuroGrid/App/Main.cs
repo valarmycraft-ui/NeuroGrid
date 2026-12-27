@@ -94,12 +94,22 @@ namespace NeuroGrid.App {
         }
       }) { IsBackground = true, Name = "NeuroGrid Leave" };
       tidying.Start();
+      new Thread(() => {
+        Thread.Sleep(FarewellBusyMs + FarewellMs);
+        // The picture hangs, so Finish never came. The settings are saved by now, and the jobs had their time.
+        if (Leaving) Environment.Exit(1);
+      }) { IsBackground = true, Name = "NeuroGrid Leave watch" }.Start();
       var begin = Time.realtimeSinceStartup;
       // Not for the moment it usually takes, and again before the note goes away.
       for (var tell = begin + NoteAfter; tidying.IsAlive && Time.realtimeSinceStartup - begin < FarewellBusyMs / 1000f;) {
         if (Time.realtimeSinceStartup > tell) {
           tell = Time.realtimeSinceStartup + NoteAgain;
-          Ng.Dialogs?.Notice(L.T("NeuroGrid wird beendet und räumt noch auf …", "NeuroGrid is closing and still tidying up …"));
+          try {
+            Ng.Dialogs?.Notice(L.T("NeuroGrid wird beendet und räumt noch auf …", "NeuroGrid is closing and still tidying up …"));
+          } catch (Exception error) {
+            // Or this would stop here for good, with a window that cannot be closed any more.
+            Debug.LogException(error);
+          }
         }
         yield return null;
       }
