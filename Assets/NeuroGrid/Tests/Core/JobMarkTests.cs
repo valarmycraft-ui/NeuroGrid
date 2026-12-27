@@ -1,4 +1,3 @@
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -6,6 +5,9 @@ using System.Linq;
 using System.Threading;
 using NeuroGrid.Core;
 using NUnit.Framework;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using Win32 = NeuroGrid.Core.Linux;
+#endif
 
 namespace NeuroGrid.Tests {
   /// <summary>What happens to files that others change between the question and the answer, or while a job runs.</summary>
@@ -16,13 +18,39 @@ namespace NeuroGrid.Tests {
       if (from.EndsWith(last)) meanwhile();
     } });
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    static DateTime TimeOf(string path) => File.GetLastWriteTimeUtc(path);
+    static void SetTime(string path, DateTime time) => File.SetLastWriteTimeUtc(path, time);
+    static void SecondName(string path, string of) => TestFolder.Run("cmd.exe", $"/d /c mklink /H \"{path}\" \"{of}\"");
+    List<RecycledItem> InBin() => RecycleBin.ListFolder(At("bin"));
+    static void TouchAttributes(string path) => File.SetAttributes(path, FileAttributes.Hidden);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    // The tests are shared with Windows and separate folders with a backslash.
+    new string At(params string[] names) => at.At(string.Join("\\", names).Split('\\'));
+    new string Read(params string[] names) => File.ReadAllText(At(names));
+    new bool Is(params string[] names) => Linux.Exists(At(names));
+
+    /// <summary>Runs before the folder is removed. What is deleted then would be noted there again.</summary>
+    [TearDown] public void Forget_the_notes() => TempNotes.notesHome = null;
+
+    // To the nanosecond. Mono's File rounds, and then the time alone would give a change away.
+    static long TimeOf(string path) => Linux.Look(path).Modified;
+    static void SetTime(string path, long time) {
+      Linux.SetTimes(path, 0, time);
+      Assert.AreEqual(time, TimeOf(path), "the old time");
+    }
+    static void SecondName(string path, string of) => TestFolder.Run("ln", $"\"{of}\" \"{path}\"");
+    List<RecycledItem> InBin() => LinuxTrash.ListFolder(At("bin"), null);
+    static void TouchAttributes(string path) => Linux.SetMode(path, 0x180 /* 0600 */);
+#endif
+
     static IReadOnlyList<Mark> Marks(params string[] paths) => Jobs.Remember(paths).Result;
 
     /// <summary>Other content of the same length, with the old time.</summary>
     void Swap(string name, string text) {
-      var time = File.GetLastWriteTimeUtc(At(name));
+      var time = TimeOf(At(name));
       Put(name, text);
-      File.SetLastWriteTimeUtc(At(name), time);
+      SetTime(At(name), time);
     }
 
     // Moving to another drive removes the originals for good.
@@ -40,7 +68,7 @@ namespace NeuroGrid.Tests {
       Put("q\\a.txt", "AAAA");
       Put("q\\b.txt", "b");
       Put("andere", "BBBB");
-      File.SetLastWriteTimeUtc(At("andere"), File.GetLastWriteTimeUtc(At("q", "a.txt")));
+      SetTime(At("andere"), TimeOf(At("q", "a.txt")));
       Bad(Far("b.txt", () => {
         File.Delete(At("q", "a.txt"));
         File.Move(At("andere"), At("q", "a.txt"));
@@ -51,11 +79,11 @@ namespace NeuroGrid.Tests {
     [Test] public void Moving_goes_on_if_only_something_unimportant_was_touched() {
       Put("a.txt");
       Put("b.txt");
-      TestFolder.Run("cmd.exe", $"/d /c mklink /H \"{At("c.txt")}\" \"{At("b.txt")}\"");
+      SecondName(At("c.txt"), At("b.txt"));
       // Attributes do not matter, and two names of one file are both removed.
       at.Folder("q");
       foreach (var name in new[] { "a.txt", "b.txt", "c.txt" }) File.Move(At(name), At("q", name));
-      Good(Far("c.txt", () => File.SetAttributes(At("q", "a.txt"), FileAttributes.Hidden)).Move(One(At("q")), Target));
+      Good(Far("c.txt", () => TouchAttributes(At("q", "a.txt"))).Move(One(At("q")), Target));
       Assert.AreEqual(("ziel", "a.txt b.txt c.txt"), (List(), List("ziel", "q")));
     }
 
@@ -121,9 +149,11 @@ namespace NeuroGrid.Tests {
         ("attached to a file", () => AttachUnseen("q\\a.txt", "neu!"), () => Attached(At("q", "a.txt"), "notiz")),
         ("attached to a folder", () => AttachUnseen("q", "neu!"), () => Attached(At("q"), "notiz")),
         ("another file", () => {
-          var time = File.GetLastWriteTimeUtc(At("q", "a.txt"));
+          var time = TimeOf(At("q", "a.txt"));
           File.Delete(At("q", "a.txt"));
-          Swap2("q\\a.txt", "neu!", time);
+          Put("q\\a.txt", "neu!");
+          Attach(At("q", "a.txt"), "notiz", "alt!");
+          SetTime(At("q", "a.txt"), time);
         }, () => Read("q", "a.txt")),
       };
       // The second kind has the time of the last writing in its place.
@@ -187,13 +217,29 @@ namespace NeuroGrid.Tests {
           var name = original ? At("q", "a.txt") : At("ziel", "q", "a.txt");
           var did = false;
           var flow = new Meddler { At = when, Do = () => {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             if (!File.Exists(name)) return;
             did = true;
             var time = Win32.Look(name).Modified;
             // Only who lets others delete the file gets in now.
             using (var stream = Win32.CreateStream(name, "zweite", 7)) stream.Write(new[] { (byte)'n', (byte)'e', (byte)'u', (byte)'!' }, 0, 4);
             Win32.SetTimes(name, 0, time);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+            // While it is compared, the file has another name. Only who had it open before, or finds that name, gets in now.
+            var folder = Path.GetDirectoryName(name);
+            if (!Directory.Exists(folder)) return;
+            var now = File.Exists(name) ? name : Directory.GetFiles(folder).SingleOrDefault(path => Linux.IsPendingDeleteName(Path.GetFileName(path).AsSpan()));
+            if (now == null) return;
+            did = true;
+            var time = Linux.Look(now).Modified;
+            Attach(now, "zweite", "neu!");
+            Linux.SetTimes(now, 0, time);
+#endif
           } };
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+          // One more moment: it has just got its other name.
+          Linux.TestAfterDeleteRename = (_, _) => Assert.IsFalse(flow.Cancelled);
+#endif
           try {
             var tree = Transfer.Collect(At("q"), new Quiet());
             Transfer.CopyTree(tree, At("ziel", "q"), At("ziel", "q"), new Transfer.Copying { Flow = new Quiet(), Strict = true });
@@ -201,6 +247,9 @@ namespace NeuroGrid.Tests {
             if (original) Transfer.RemoveOriginals(tree, flow);
             else Transfer.RemoveCopy(tree, flow);
           } finally {
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+            Linux.TestAfterDeleteRename = null;
+#endif
             Win32.Poorer = null;
           }
           if (did) {
@@ -212,12 +261,6 @@ namespace NeuroGrid.Tests {
         }
         Assert.Greater(meddled, 2);
       }
-    }
-
-    void Swap2(string name, string text, DateTime time) {
-      Put(name, text);
-      Attach(At(name), "notiz", "alt!");
-      File.SetLastWriteTimeUtc(At(name), time);
     }
 
     [Test] public void Moves_from_drives_that_note_nothing_and_says_what_was_changed_there() {
@@ -357,7 +400,7 @@ namespace NeuroGrid.Tests {
 
       Good(jobs.Trash(One(At("q"))));
       Assert.AreEqual((JobKind.Trash, at.Path), (jobs.LookAtUndo().Result.Kind, jobs.LookAtUndo().Result.Folder));
-      Good(jobs.Restore(RecycleBin.ListFolder(At("bin"))));
+      Good(jobs.Restore(InBin()));
       Assert.IsFalse(jobs.LookAtUndo().Result.Touched);
       Put("q\\a.txt", "weiter");
       Assert.AreEqual((JobKind.Restore, 1), (jobs.LookAtUndo().Result.Kind, jobs.LookAtUndo().Result.ChangedCount));
@@ -386,10 +429,14 @@ namespace NeuroGrid.Tests {
     [Test] public void Two_files_whose_names_look_alike_are_both_handled() {
       at.Folder("linux");
       var pairs = new List<(string, string)> { ("5 \u00b5m.txt", "5 \u03bcm.txt") };
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       try {
         TestFolder.Run("fsutil.exe", $"file setCaseSensitiveInfo \"{At("linux")}\" enable");
         pairs.Add(("linux\\Makefile", "linux\\makefile"));
       } catch (AssertionException) { }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      pairs.Add(("linux\\Makefile", "linux\\makefile"));
+#endif
       foreach (var (one, two) in pairs) {
         Put(one, "eins");
         Put(two, "zwei");
@@ -418,7 +465,12 @@ namespace NeuroGrid.Tests {
     [Test] public void The_same_thing_in_another_spelling_is_only_taken_once() {
       at.Folder("Ordner");
       Put("Ordner\\a.txt");
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Assert.AreEqual(1, Good(Make().Copy(new[] { At("Ordner"), At("ORDNER"), At("ordner", "a.txt") }, Target)).Results.Count);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // Upper and lower case are different things here, see above. These are not.
+      Assert.AreEqual(1, Good(Make().Copy(new[] { At("Ordner"), at.Path + "/./Ordner/", at.Path + "//ziel/../Ordner", at.Path + "//Ordner/a.txt" }, Target)).Results.Count);
+#endif
       Assert.AreEqual("Ordner", List("ziel"));
     }
 
@@ -438,7 +490,16 @@ namespace NeuroGrid.Tests {
       PutLarge("gross.bin", 2L << 30);
       Put("a.txt");
       foreach (var kind in new[] { JobKind.Copy, JobKind.Move }) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         var jobs = Make(new JobTools { Move = OtherDrive });
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        // Btrfs clones and holes are skipped, so that even this file would be there at once. The copy is held as soon as some of it has arrived.
+        var jobs = Make(new JobTools { Move = OtherDrive, Copy = (from, to, progress) => Linux.CopyFile(from, to, bytes => {
+          if (!from.EndsWith("gross.bin")) return progress(bytes);
+          while (progress(100)) Thread.Sleep(5);
+          return false;
+        }) });
+#endif
         string Stop(params string[] names) {
           var paths = names.Select(name => At(name)).ToArray();
           var job = kind == JobKind.Copy ? jobs.Copy(paths, Target) : jobs.Move(paths, Target);
@@ -490,7 +551,7 @@ namespace NeuroGrid.Tests {
         Assert.IsEmpty(TempNotes.Find(home));
         Assert.IsEmpty(Disk.List(Target, CancellationToken.None).Result.Files);
         // The notes of a program that was killed at this point.
-        File.WriteAllText(home + "\\unfinished-tot.txt", Target + "2\n" + At("fehlt"));
+        File.WriteAllText(Paths.Join(home, "unfinished-tot.txt"), Target + "2\n" + At("fehlt"));
         Win32.CopyFile(from, to, progress);
       } });
       at.Folder("ziel2");
@@ -509,18 +570,65 @@ namespace NeuroGrid.Tests {
       var name = ".neurogrid-abcdef012345.tmp";
       Put("ziel\\" + name);
       bool Seen() => Disk.List(Target, CancellationToken.None).Result.Files.Count == 1;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Assert.IsTrue(Seen(), "left behind");
       using (new Mutex(false, "NeuroGrid-abcdef")) {
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var home = at.Folder("daten");
+      using var notes = new TempNotes(home);
+      Assert.IsTrue(Seen(), "left behind");
+      using (new OtherProgram(Paths.Join(home, "unfinished-abcdef-01234567.txt"), At("bereit"))) {
+#endif
         Assert.IsTrue(!Seen() && Jobs.IsTemporary(name), "somebody is at work");
         Assert.IsFalse(Jobs.IsTemporary(".neurogrid-abcdee012345.tmp"));
       }
       Assert.IsTrue(Seen(), "that one has ended");
       // The other way round.
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var notes = new TempNotes(null);
       StringAssert.StartsWith(".neurogrid-" + TempNotes.Program, Paths.Name(notes.New(Target)));
       Assert.IsTrue(Mutex.TryOpenExisting("NeuroGrid-" + TempNotes.Program, out var mine));
       mine.Dispose();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      StringAssert.StartsWith(".neurogrid-" + TempNotes.Program, Paths.Name(notes.New(Target)));
+      var mine = Directory.GetFiles(home, "unfinished-" + TempNotes.Program + "-*").Single();
+      Assert.IsTrue(IsLockedForOthers(mine));
+      // Notes that end do not take the sign of others with them.
+      var more = new TempNotes(home);
+      more.New(Target);
+      notes.Dispose();
+      Assert.IsFalse(IsLockedForOthers(mine), "ended");
+      Assert.IsTrue(IsLockedForOthers(Directory.GetFiles(home, "unfinished-" + TempNotes.Program + "-*").Single(path => path != mine)), "still at work");
+      more.Dispose();
+#endif
     }
+
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>A real process that keeps its notes locked, as a running NeuroGrid does.</summary>
+    sealed class OtherProgram : IDisposable {
+      readonly System.Diagnostics.Process process;
+      public OtherProgram(string notes, string ready) {
+        process = System.Diagnostics.Process.Start(Linux.CleanStartInfo(Linux.FindTool("python3"), "-c",
+          "import fcntl, sys, time\n" +
+          "f = open(sys.argv[1], 'w')\n" +
+          "fcntl.flock(f, fcntl.LOCK_EX)\n" +
+          "open(sys.argv[2], 'w').close()\n" +
+          "time.sleep(20)\n", notes, ready));
+        TestFolder.Until(() => File.Exists(ready), "the other program runs");
+      }
+      public void Dispose() {
+        process.Kill();
+        process.WaitForExit(3000);
+        process.Dispose();
+      }
+    }
+
+    static bool IsLockedForOthers(string path) {
+      using var process = System.Diagnostics.Process.Start(Linux.CleanStartInfo(Linux.FindTool("flock"), "-n", "-E", "9", path, "true"));
+      Assert.IsTrue(process.WaitForExit(5000) && process.ExitCode is 0 or 9, "flock");
+      return process.ExitCode == 9;
+    }
+#endif
 
     [Test] public void Ends_soon_even_if_a_drive_does_not_answer() {
       Put("a.txt");
@@ -543,6 +651,7 @@ namespace NeuroGrid.Tests {
       TestFolder.Until(() => Directory.GetFiles(home).Length == 0, "nothing to remember");
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     [Test] public void Calls_back_threads_that_wait_for_a_dead_computer() {
       // An address of private networks, always another one, as Windows remembers for a while who did not answer. If somebody does, this has nothing to show.
       var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -558,6 +667,36 @@ namespace NeuroGrid.Tests {
       }
       Assert.Less(watch.ElapsedMilliseconds, 3500);
     }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>
+    /// Linux cannot call such a thread back, and needs not: it does not keep the program from ending. What remains is that nobody waits for it.
+    /// </summary>
+    [Test] public void Nobody_waits_for_threads_that_a_dead_drive_holds() {
+      Put("a.txt");
+      var pipe = At("tot");
+      TestFolder.Run("mkfifo", $"\"{pipe}\"");
+      var isWaiting = false;
+      // Opening a pipe with nobody at the other end gets stuck in the system, as a drive that is gone.
+      var stuck = Disk.Start("Stuck", () => {
+        isWaiting = true;
+        using (new FileStream(pipe, FileMode.Open, FileAccess.Write)) { }
+      });
+      try {
+        TestFolder.Until(() => isWaiting, "started");
+        Assert.IsFalse(stuck.Join(300), "stuck");
+        Assert.IsTrue(stuck.IsBackground, "would keep the program from ending");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Disk.LetGo();
+        Assert.Less(watch.ElapsedMilliseconds, 100);
+        Assert.AreEqual("a.txt", Disk.Stat(At("a.txt")).Result.Name, "others go on");
+        Assert.Less(watch.ElapsedMilliseconds, 3500);
+      } finally {
+        DiskThreads.Stay();
+        TestFolder.Run("timeout", $"5 cat \"{pipe}\"");
+        Assert.IsTrue(stuck.Join(3000), "free again");
+        File.Delete(pipe);
+      }
+    }
+#endif
   }
 }
-#endif
