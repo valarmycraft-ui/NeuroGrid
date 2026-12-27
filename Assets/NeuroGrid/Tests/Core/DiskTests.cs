@@ -16,6 +16,7 @@ namespace NeuroGrid.Tests {
 
     static Listing List(string path) => Disk.List(path, CancellationToken.None).Result;
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     [Test]
     public void ListsFoldersInNaturalOrderFilesAndJunctions() {
       at.Folder("Ordner 10");
@@ -275,5 +276,74 @@ namespace NeuroGrid.Tests {
       Assert.AreEqual((false, "x (gibt-es-nicht.invalid)", -1L), (share.Ready, share.Label, share.Total));
       Assert.AreEqual(hosts.Count - 1, Disk.Hosts(CancellationToken.None).Result.Count);
     }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    [Test]
+    public void ListsFoldersInNaturalOrderFilesAndSymlinks() {
+      at.Folder("Ordner 10");
+      at.Folder("Ordner 2");
+      at.File("ä & b.txt", "hallo");
+      at.File(".hidden");
+      at.Junction(at.At("Verweis"), at.At("Ordner 2"));
+
+      var list = List(at.Path + "/");
+      Assert.AreEqual(at.Path, list.Path);
+      Assert.AreEqual(new[] { ("Ordner 2", false), ("Ordner 10", false), ("Verweis", true) }, list.Folders.Select(f => (f.Name, f.IsLink)));
+      Assert.AreEqual(new[] { (".hidden", 0L, true), ("ä & b.txt", 5L, false) }, list.Files.Select(f => (f.Name, f.Size, f.Hidden)));
+      Assert.IsTrue(list.Folders.All(f => f.IsFolder && f.Size == -1 && !f.OnlineOnly));
+      Assert.AreEqual((at.Path, true), (list.Self.Path, list.Self.IsFolder));
+    }
+
+    [Test]
+    public void TellsWhatIsWrong() {
+      at.File("datei");
+      Assert.AreEqual(Trouble.NotFound, TestFolder.Fails(Disk.List(at.At("fehlt"), CancellationToken.None)));
+      Assert.AreEqual(Trouble.NotFound, TestFolder.Fails(Disk.List(at.At("fehlt", "auch"), CancellationToken.None)));
+      Assert.AreEqual(Trouble.Invalid, TestFolder.Fails(Disk.List(at.At("datei"), CancellationToken.None)));
+      Assert.AreEqual(Trouble.Invalid, TestFolder.Fails(Disk.List("relativ", CancellationToken.None)));
+      Assert.AreEqual(Trouble.NotFound, TestFolder.Fails(Disk.Stat(at.At("fehlt"))));
+      Assert.AreEqual(Trouble.NotFound, TestFolder.Fails(Disk.Glimpse(at.At("fehlt"), CancellationToken.None)));
+      Assert.AreEqual(0, List(at.Folder("leer")).Folders.Count);
+    }
+
+    [Test]
+    public void ReadsLongPaths() {
+      var name = new string('l', 200);
+      var deep = at.Folder(name, name, name);
+      var filePath = Path.Combine(deep, "ende.txt");
+      File.WriteAllText(filePath, "1234");
+      Assert.Greater(deep.Length, 600);
+      Assert.AreEqual(filePath, List(deep).Files.Single().Path);
+      Assert.AreEqual(4, Disk.Stat(filePath).Result.Size);
+      Assert.AreEqual(1, Disk.Glimpse(deep, CancellationToken.None).Result.Files);
+    }
+
+    [Test]
+    public void GlimpsesOnlyAtWhatIsDirectlyInside() {
+      for (var i = 0; i < 30; i++) at.Folder($"Ordner {i}", "tief");
+      File.WriteAllText(at.At("Ordner 1", "gross.bin"), new string('x', 1000));
+      foreach (var name in new[] { "Apfel", "ärger", "Birne", "7up", ".geheim" }) at.File(name, "12");
+      at.Junction(at.At("Verweis"), at.At("Ordner 1"));
+      var glimpse = Disk.Glimpse(at.Path, CancellationToken.None).Result;
+      Assert.AreEqual((31, 4, 8L), (glimpse.Folders, glimpse.Files, glimpse.Bytes));
+      Assert.AreEqual(Enumerable.Range(0, 24).Select(i => $"Ordner {i}"), glimpse.FolderNames);
+      Assert.AreEqual(4, glimpse.Letters.Sum(pair => pair.Count));
+      Assert.AreEqual(2, glimpse.Letters.Single(pair => pair.Key == "A").Count);
+      Assert.AreEqual(5, Disk.Glimpse(at.Path, CancellationToken.None, true).Result.Files);
+    }
+
+    [Test]
+    public void GlimpsesAtManyFoldersWithoutAsManyThreads() {
+      for (var i = 0; i < 300; i++) at.Folder($"o{i}");
+      var tasks = Enumerable.Range(0, 300).Select(i => Disk.Glimpse(at.At($"o{i}"), CancellationToken.None)).ToArray();
+      Assert.Less(Process.GetCurrentProcess().Threads.Count, 250);
+      Assert.IsTrue(Task.WaitAll(tasks, 10_000));
+    }
+
+    [Test]
+    public void KnowsRootGate() {
+      var hosts = Disk.Hosts(CancellationToken.None).Result;
+      Assert.IsTrue(hosts.Any(h => h.Path == "/" && h.Ready));
+    }
+#endif
   }
 }

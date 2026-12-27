@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -235,3 +236,79 @@ namespace NeuroGrid.Tests {
     }
   }
 }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using NeuroGrid.Core;
+using NUnit.Framework;
+
+namespace NeuroGrid.Tests {
+  public class RecycleTests : JobCase {
+    [Test]
+    public void Deletes_into_freedesktop_trash_and_restores() {
+      var file = at.File("trash-me.txt", "keep-content");
+      var jobs = Make(new JobTools { Bin = LinuxTrash.Real });
+      var job = Good(jobs.Trash(One(file)));
+      Assert.IsFalse(File.Exists(file));
+      StringAssert.Contains("Papierkorb", job.Message);
+
+      var listed = LinuxTrash.List().Result;
+      var item = listed.Single(i => i.Original == file);
+      Assert.AreEqual("trash-me.txt", item.Name);
+      Assert.IsFalse(item.IsFolder);
+      Assert.IsTrue(File.Exists(item.Info));
+      Assert.IsTrue(File.Exists(item.Data));
+
+      // Conflict at original location -> restore chooses free name without overwriting.
+      File.WriteAllText(file, "new-content");
+      var restore = Good(jobs.Restore(new[] { item }));
+      Assert.AreEqual("new-content", File.ReadAllText(file));
+      Assert.AreEqual("keep-content", File.ReadAllText(restore.Results.Single()));
+    }
+
+    [Test]
+    public void Encodes_and_decodes_trash_paths_with_spaces_and_umlauts() {
+      var orig = "/home/user/Büro Dateien/ä ö ü.txt";
+      var enc = LinuxTrash.EncodeTrashPath(orig);
+      StringAssert.DoesNotContain(" ", enc);
+      Assert.AreEqual(orig, LinuxTrash.DecodeTrashPath(enc));
+    }
+
+    [Test]
+    public void Does_not_use_symlink_trash_or_non_sticky_shared_trash() {
+      var mountRoot = at.Folder("mount");
+      var sharedTrash = at.Folder("mount", ".Trash");
+      // Without sticky bit -> must fall back to .Trash-$uid!
+      Linux.SetMode(sharedTrash, 0x1FF /* 0777, no sticky */);
+      var prev = LinuxTrash.TestTopDir;
+      var prevHome = LinuxTrash.TestHomeTrash;
+      LinuxTrash.TestTopDir = _ => mountRoot;
+      LinuxTrash.TestHomeTrash = at.At("other-device-home-trash");
+      try {
+        var resolved = LinuxTrash.FindOrPrepareTrash(Path.Combine(mountRoot, "file.txt"), false, out var relBase, out var isHome);
+        Assert.AreEqual(mountRoot, relBase);
+        StringAssert.EndsWith(".Trash-" + Linux.AccountIdNum, resolved);
+      } finally {
+        LinuxTrash.TestTopDir = prev;
+        LinuxTrash.TestHomeTrash = prevHome;
+      }
+    }
+
+    [Test]
+    public void Deletes_nothing_when_trash_unavailable() {
+      var file = at.File("stay.txt", "safe");
+      var prev = LinuxTrash.TestDisableTrash;
+      LinuxTrash.TestDisableTrash = _ => true;
+      try {
+        var jobs = Make(new JobTools { Bin = LinuxTrash.Real });
+        Bad(jobs.Trash(One(file)));
+        Assert.AreEqual("safe", File.ReadAllText(file));
+      } finally {
+        LinuxTrash.TestDisableTrash = prev;
+      }
+    }
+  }
+}
+#endif

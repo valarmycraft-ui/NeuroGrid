@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -508,3 +509,61 @@ namespace NeuroGrid.Tests {
     }
   }
 }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using System;
+using System.IO;
+using System.Linq;
+using NeuroGrid.Core;
+using NUnit.Framework;
+
+namespace NeuroGrid.Tests {
+  public class TransferTests : JobCase {
+    [Test]
+    public void Copies_moves_and_undoes_on_linux() {
+      at.Folder("q", "innen");
+      Put(At("q", "innen", "x.txt"), "deep");
+      Put(At("q", "x.txt"), "top");
+      Linux.CreateSymlink(At("q", "rel-link"), "innen/x.txt");
+
+      var jobs = MakeWithBin(1 << 20);
+      var copy = Good(jobs.Copy(One(At("q")), Target));
+      Assert.AreEqual("deep", Read("ziel", "q", "innen", "x.txt"));
+      Assert.AreEqual("top", Read("ziel", "q", "x.txt"));
+      Assert.AreEqual("innen/x.txt", Linux.ReadLink(At("ziel", "q", "rel-link")).Written);
+      Assert.IsTrue(IsLink(At("ziel", "q", "rel-link")));
+
+      Good(jobs.Undo());
+      Assert.AreEqual("", List("ziel"));
+    }
+
+    [Test]
+    public void Copies_sparse_file_without_expanding() {
+      var sparse = At("sparse.bin");
+      using (var fs = new FileStream(sparse, FileMode.CreateNew)) {
+        fs.SetLength(64L << 20);
+        fs.Position = 1024;
+        fs.WriteByte(42);
+      }
+      var dst = At("sparse-copy.bin");
+      Linux.CopyFile(sparse, dst, _ => true);
+      Assert.AreEqual(64L << 20, new FileInfo(dst).Length);
+      using (var fs = File.OpenRead(dst)) {
+        fs.Position = 1024;
+        Assert.AreEqual(42, fs.ReadByte());
+      }
+      Linux.StatxAt(Linux.AT_FDCWD, dst, Linux.AT_SYMLINK_NOFOLLOW, out var stx);
+      Assert.Less((long)stx.Blocks * 512L, 4L << 20, "sparse file should not allocate 64 MB");
+    }
+
+    [Test]
+    public void Knows_temporary_names() {
+      var notes = new TempNotes(null);
+      var path = notes.New(at.Path);
+      var name = Paths.Name(path);
+      Assert.IsTrue(Jobs.IsTemporary(name) && Transfer.IsTemp(name) && Names.Problem(name) == "");
+      notes.Settled(path);
+      Assert.IsFalse(Jobs.IsTemporary(name));
+    }
+  }
+}
+#endif

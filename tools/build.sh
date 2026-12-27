@@ -32,10 +32,13 @@ invoke_unity() {
   shift
   local log="$PROJECT/Logs/$name.log"
   echo "$name ..."
-  if "$UNITY_BIN" -batchmode -nographics -projectPath "$PROJECT" -buildTarget Linux64 -logFile "$log" "$@"; then
+  set +e
+  "$UNITY_BIN" -batchmode -nographics -projectPath "$PROJECT" -buildTarget Linux64 -logFile "$log" "$@"
+  local code=$?
+  set -e
+  if [[ $code -eq 0 ]]; then
     return 0
   fi
-  local code=$?
   grep -E 'error CS|Exception:|Shader error|Error building|another Unity instance|No valid Unity Editor license|license' "$log" | sort -u | head -n 30 >&2 || true
   echo "Unity ist gescheitert ($code). Einzelheiten: $log" >&2
   exit "$code"

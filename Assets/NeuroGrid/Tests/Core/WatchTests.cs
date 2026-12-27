@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -189,3 +190,73 @@ namespace NeuroGrid.Tests {
     }
   }
 }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using NeuroGrid.Core;
+using NUnit.Framework;
+
+namespace NeuroGrid.Tests {
+  public class WatchTests {
+    TestFolder at;
+    FolderWatch watch;
+    readonly List<string> changed = new List<string>(), replaced = new List<string>();
+
+    [SetUp]
+    public void Before() {
+      at = new TestFolder("watch");
+      changed.Clear();
+      replaced.Clear();
+      watch = new FolderWatch();
+      watch.Changed += path => { lock (changed) changed.Add(path); };
+      watch.Replaced += path => { lock (changed) replaced.Add(path); };
+    }
+    [TearDown]
+    public void After() {
+      watch.Dispose();
+      at.Dispose();
+    }
+
+    void Show(params string[] folders) => Assert.IsTrue(watch.Show(folders).Wait(5000));
+    void Expect(string path, bool anew = false) {
+      TestFolder.Until(() => { lock (changed) return (anew ? replaced : changed).Contains(path); }, path + " wurde nicht gemeldet");
+      lock (changed) {
+        changed.Clear();
+        replaced.Clear();
+      }
+    }
+    void Calm() {
+      Thread.Sleep(500);
+      lock (changed) {
+        changed.Clear();
+        replaced.Clear();
+      }
+    }
+
+    [Test]
+    public void ChangesArriveViaInotify() {
+      var deep = at.Folder("Alt", "Tief");
+      var file = at.File("Rechnung.pdf");
+      Calm();
+      Show(at.Path, deep);
+      File.AppendAllText(file, "2");
+      Expect(at.Path);
+      File.WriteAllText(Path.Combine(deep, "neu.txt"), "hi");
+      Expect(deep);
+    }
+
+    [Test]
+    public void FoldersNoLongerOnShowAreSilent() {
+      var old = at.Folder("alt");
+      Calm();
+      Show(old);
+      Show(at.Path);
+      File.WriteAllText(Path.Combine(old, "x"), "1");
+      Thread.Sleep(500);
+      lock (changed) Assert.IsFalse(changed.Contains(old));
+      watch.Dispose();
+    }
+  }
+}
+#endif

@@ -36,6 +36,7 @@ namespace NeuroGrid.Tests {
 
     [Test] public void Packs_and_unpacks() {
       at.Folder("q", "leer");
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Put("q\\ä 日本.txt", new string('x', 100_000));
       Put("q\\nichts", "");
       at.Folder("andere", "q");
@@ -60,6 +61,31 @@ namespace NeuroGrid.Tests {
       Assert.AreEqual(At("alles"), Good(jobs.Unzip(At("ziel", "alles.zip"), at.Path)).Results.Single());
       Assert.AreEqual(("leer nichts ä 日本.txt", "zwei.txt"), (List("alles", "q"), List("alles", "q (2)")));
       Assert.AreEqual((100_000, time, "netz"), (Read("alles", "q", "ä 日本.txt").Length, File.GetLastWriteTimeUtc(At("alles", "q", "ä 日本.txt")), Attached(At("alles", "q", "ä 日本.txt"), Win32.ZoneStream)));
+#else
+      Put(At("q", "ä 日本.txt"), new string('x', 100_000));
+      Put(At("q", "nichts"), "");
+      at.Folder("andere", "q");
+      Put(At("andere", "q", "zwei.txt"));
+      at.Junction(At("q", "verweis"), At("andere"));
+      var time = new DateTime(2010, 5, 6, 7, 8, 10, DateTimeKind.Utc);
+      File.SetLastWriteTimeUtc(At("q", "ä 日本.txt"), time);
+      Directory.SetLastWriteTimeUtc(At("q", "leer"), time);
+      var jobs = MakeWithBin(1 << 20);
+      var job = Bad(jobs.Zip(new[] { At("q"), At("andere", "q") }, Target, "alles"), JobState.Partly);
+      StringAssert.Contains("verweis", job.Problems.Single());
+      Assert.AreEqual((At("ziel", "alles.zip"), 100_008L, 100_008L, 7), (job.Results.Single(), job.TotalBytes, job.DoneBytes, job.DoneItems));
+      Assert.Less(new FileInfo(At("ziel", "alles.zip")).Length, 3000);
+
+      var list = Archives.Read(At("ziel", "alles.zip")).Result;
+      Assert.AreEqual((3, 100_008L, ""), (list.Files, list.Bytes, list.Problem));
+      Assert.AreEqual("q q (2) q (2)/zwei.txt q/leer q/nichts q/ä 日本.txt", string.Join(" ", list.Entries.Select(entry => entry.Path).OrderBy(path => path, StringComparer.Ordinal)));
+      var one = list.Entries.Single(entry => entry.Name == "ä 日本.txt");
+      Assert.AreEqual((time, 100_000L, false), (one.Modified, one.Size, one.IsFolder));
+
+      Assert.AreEqual(At("alles"), Good(jobs.Unzip(At("ziel", "alles.zip"), at.Path)).Results.Single());
+      Assert.AreEqual(("leer nichts ä 日本.txt", "zwei.txt"), (List("alles", "q"), List("alles", "q (2)")));
+      Assert.AreEqual((100_000, time), (Read("alles", "q", "ä 日本.txt").Length, File.GetLastWriteTimeUtc(At("alles", "q", "ä 日本.txt"))));
+#endif
       Assert.AreEqual(time, Directory.GetLastWriteTimeUtc(At("alles", "q", "leer")));
       // Again, next to it, and undone into the bin.
       Assert.AreEqual(At("alles (2)"), Good(jobs.Unzip(At("ziel", "alles.zip"), at.Path)).Results.Single());
@@ -80,6 +106,7 @@ namespace NeuroGrid.Tests {
       }
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     [Test] public void Leaves_out_what_Windows_cannot_have_and_says_so() {
       Pack("bunt.zip", ("con.txt", "1"), ("ab:strom", "2"), ("punkt.", "3"), ("gut/a.txt", "4"), ("GUT/A.TXT", "5"), ("gut", "6"), ("b.txt", "7"), ("b.txt/c.txt", "8"), ("./d//e.txt", "9"), ("link", "gut/a.txt"), ("geheim", "?"));
       Patch("bunt.zip", 9, 5, 3);
@@ -96,6 +123,7 @@ namespace NeuroGrid.Tests {
       StringAssert.Contains("Kennwort", Bad(Make().Unzip(At("zu.zip"), Target)).Message);
       Assert.AreEqual("bunt", List("ziel"));
     }
+#endif
 
     [Test] public void Refuses_bombs() {
       using (var file = new FileStream(At("bombe.zip"), FileMode.Create))

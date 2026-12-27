@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -403,3 +404,171 @@ namespace NeuroGrid.Tests {
     }
   }
 }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using NeuroGrid.Core;
+using NUnit.Framework;
+
+namespace NeuroGrid.Tests {
+  /// <summary>Linux FakeBin backed by freedesktop Trash layout inside the test folder.</summary>
+  sealed class FakeBin : IBin {
+    readonly string folder;
+    int count;
+    public long Limit = 1000;
+    public Func<long> Ask;
+    public bool Broken;
+    public Action<string> Before;
+    public readonly List<string> Asked = new List<string>();
+    public string Folder => folder;
+
+    public FakeBin(string folder) => this.folder = folder;
+    public long Capacity(string root) => Ask != null ? Ask() : Limit;
+
+    public void Trash(IReadOnlyList<string> paths, Func<string, Fail> check, Func<bool> cancelled, Action<string, RecycledItem, Fail> done) {
+      var filesDir = Path.Combine(folder, "files");
+      var infoDir = Path.Combine(folder, "info");
+      Directory.CreateDirectory(filesDir);
+      Directory.CreateDirectory(infoDir);
+      foreach (var path in paths) {
+        if (cancelled()) return;
+        Asked.Add(path);
+        Before?.Invoke(path);
+        if (check(path) is { } objection) {
+          done(path, null, objection);
+          continue;
+        }
+        if (Broken) {
+          done(path, null, Fail.Of(Linux.EBUSY));
+          continue;
+        }
+        var id = ++count + "_" + Paths.Name(path);
+        var dataPath = Path.Combine(filesDir, id);
+        var infoPath = Path.Combine(infoDir, id + ".trashinfo");
+        Linux.Move(path, dataPath);
+        var encoded = LinuxTrash.EncodeTrashPath(path);
+        File.WriteAllText(infoPath, $"[Trash Info]\nPath={encoded}\nDeletionDate={DateTime.Now:yyyy-MM-ddTHH:mm:ss}\n", Encoding.UTF8);
+        done(path, LinuxTrash.Read(infoPath), null);
+      }
+    }
+  }
+
+  public abstract class JobCase {
+    internal TestFolder at;
+    readonly List<Jobs> used = new List<Jobs>();
+    protected string Target;
+
+    [SetUp] public void Before() {
+      at = new TestFolder("jobs");
+      Target = at.Folder("ziel");
+    }
+
+    [TearDown] public void After() {
+      foreach (var jobs in used) jobs.Dispose();
+      used.Clear();
+      Remove(at.Path);
+      at.Dispose();
+    }
+
+    protected static void Remove(string path) {
+      if (!Linux.Exists(path)) return;
+      var tree = Transfer.Collect(path, new Quiet());
+      for (var i = tree.Parts.Count - 1; i >= 0; i--) {
+        try { Linux.Delete(tree.FromOf(tree.Parts[i]), _ => true); } catch (Fail) { }
+      }
+    }
+
+    protected string At(params string[] names) => at.At(names);
+    protected void Put(string name, string text = null) {
+      var p = name.StartsWith("/", StringComparison.Ordinal) ? name : At(name);
+      Directory.CreateDirectory(Path.GetDirectoryName(p));
+      File.WriteAllText(p, text ?? name);
+    }
+    protected string Read(params string[] names) => File.ReadAllText(At(names));
+    protected string List(params string[] names) => string.Join(" ", Directory.GetFileSystemEntries(names.Length == 0 ? at.Path : At(names)).Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal));
+    protected bool Is(params string[] names) => Linux.Exists(At(names));
+    protected static bool IsLink(string path) => Linux.Look(path).IsLink;
+    protected static void Attach(string path, string name, string text) => Linux.TryWriteXattr(path, "user." + name, Encoding.UTF8.GetBytes(text));
+    protected static string Attached(string path, string name) => Linux.ReadXattr(path, "user." + name) is { } b ? Encoding.UTF8.GetString(b) : null;
+
+    internal Jobs Make(JobTools tools = null) {
+      tools ??= new JobTools();
+      if (tools.Bin == LinuxTrash.Real) tools.Bin = new FakeBin(At("bin")) { Limit = 0 };
+      var jobs = new Jobs(tools);
+      used.Add(jobs);
+      return jobs;
+    }
+    internal Jobs MakeWithBin(long limit = 1000) => Make(new JobTools { Bin = new FakeBin(At("bin")) { Limit = limit } });
+    internal static void OtherDrive(string from, string to) => throw Fail.Of(Linux.NotSameDevice);
+
+    protected static Job End(Job job) {
+      Assert.IsNotNull(job);
+      Assert.IsTrue(job.Ending.Wait(30_000), "finished");
+      return job;
+    }
+    protected static Job Good(Job job) {
+      Assert.AreEqual(JobState.Done, End(job).State, job.Message);
+      Assert.IsEmpty(job.Problems);
+      return job;
+    }
+    protected static Job Bad(Job job, JobState state = JobState.Failed) {
+      Assert.AreEqual(state, End(job).State, job.Message);
+      Assert.IsNotEmpty(job.Message);
+      return job;
+    }
+    protected static string[] One(string path) => new[] { path };
+  }
+
+  public class JobsTests : JobCase {
+    [Test] public void Renames_never_over_something_else_and_undoes_it() {
+      Put("a.txt");
+      Put("b.txt");
+      at.Folder("ordner");
+      var jobs = Make();
+      StringAssert.Contains("gibt es hier schon", Bad(jobs.Rename(At("a.txt"), "b.txt")).Message);
+      Bad(jobs.Rename(At("ordner"), "b.txt"));
+      Bad(jobs.Rename(At("a.txt"), "ordner"));
+      Bad(jobs.Rename(At("fehlt"), "x"));
+      Assert.AreEqual(("a.txt", "b.txt", ""), (Read("a.txt"), Read("b.txt"), jobs.UndoLabel));
+      Assert.Throws<FileTrouble>(() => jobs.Rename(At("a.txt"), "a/b"));
+
+      var job = Good(jobs.Rename(At("a.txt"), "c.txt"));
+      Assert.AreEqual((At("c.txt"), at.Path, At("a.txt")), (job.Results.Single(), job.Folders.Single(), job.Moved.Single().From));
+      Good(jobs.Undo());
+      Assert.AreEqual("a.txt b.txt ordner ziel", List());
+      Assert.IsNull(jobs.Undo());
+    }
+
+    [Test] public void Protects_linux_system_and_user_folders() {
+      var bin = new FakeBin(At("bin")) { Limit = long.MaxValue, Broken = true };
+      var jobs = Make(new JobTools { Bin = bin, Move = (_, _) => Assert.Fail("must not get here"), Copy = (_, _, _) => Assert.Fail("must not get here") });
+      var home = Environment.GetEnvironmentVariable("HOME");
+      var kept = new[] { "/", "/usr", "/etc", "/boot", "/home", home, Path.Combine(home, ".config"), Path.Combine(home, ".ssh"), Path.Combine(home, ".gnupg") };
+      foreach (var path in kept) {
+        Bad(jobs.Trash(One(path)));
+        Bad(jobs.Rename(path, "x"));
+        Bad(jobs.Move(One(path), Target));
+      }
+      Assert.IsEmpty(bin.Asked);
+    }
+
+    [Test] public void Creates_folders_and_files_and_takes_back_only_empty_ones() {
+      var jobs = Make();
+      Assert.AreEqual(At("neu"), Good(jobs.NewFolder(at.Path, "neu")).Results.Single());
+      Good(jobs.NewTextFile(At("neu"), "a.txt"));
+      StringAssert.Contains("gibt es hier schon", Bad(jobs.NewFolder(at.Path, "neu")).Message);
+      Put(At("neu", "a.txt"), "content");
+      StringAssert.Contains("nicht mehr leer", Bad(jobs.Undo()).Message);
+      Good(jobs.NewFolder(at.Path, "leer"));
+      Good(jobs.NewTextFile(at.Path, "leer.txt"));
+      Good(jobs.Undo());
+      Good(jobs.Undo());
+      Assert.IsFalse(Is("leer"));
+      Assert.IsFalse(Is("leer.txt"));
+    }
+  }
+}
+#endif

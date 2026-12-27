@@ -148,9 +148,11 @@ namespace NeuroGrid.Tests {
       Assert.IsNull(Wait(Previews.Picture(Write("daten.xyzq", new byte[] { 1, 2, 3 }), 64)));
       Assert.IsNull(Wait(Previews.Picture(folder["fehlt.png"], 64)));
       Assert.IsNull(Wait(Previews.Picture(folder.Path, 64)));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var symbol = Wait(Previews.Icon(Path.Combine(Environment.SystemDirectory, "notepad.exe"), 64));
       Assert.IsNotNull(symbol);
       Assert.IsTrue(symbol.Rgba.Where((_, i) => i % 4 == 3).Any(alpha => alpha > 200));
+#endif
     }
 
     [Test] public void Many_pictures_at_once() {
@@ -193,6 +195,7 @@ namespace NeuroGrid.Tests {
       }
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     [Test] public void Names_types_in_the_language_of_the_surface() {
       foreach (var english in new[] { false, true }) {
         L.English = english;
@@ -260,6 +263,36 @@ namespace NeuroGrid.Tests {
       foreach (var name in new[] { "a.txt", "exe", "a.png", "a.pdf", "a.mp4", "a.docx", "a.xlsx", "a.pptx", "a.odt", "a.cs", "a.json", "a.html", "a.exe.txt", "LIESMICH" }) Assert.IsFalse(Previews.IsRisky("C:\\b.exe\\" + name), name);
       Assert.IsFalse(Previews.IsRisky("C:\\"));
     }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    [Test] public void Lists_properties() {
+      string Value(List<(string Name, string Value)> list, string name) => list.FirstOrDefault(item => item.Name == name).Value;
+      var path = Write("maße.png", Png(30, 20, (x, y) => 0xffu));
+      var picture = Wait(Previews.Properties(new Entry { Path = path, Name = "maße.png" }));
+      Assert.AreEqual("maße.png", Value(picture, "Name"));
+      Assert.AreEqual(folder.Path, Value(picture, "Ort"));
+      StringAssert.EndsWith(" Bytes", Value(picture, "Größe"));
+      Assert.That(Value(picture, "Art"), Is.Not.Null.And.Not.Empty);
+      Assert.That(Value(picture, "Rechte"), Is.Not.Null.And.Not.Empty);
+
+      L.English = true;
+      var dir = Wait(Previews.Properties(new Entry { Path = folder.Path, IsFolder = true }));
+      Assert.That(Value(dir, "Type"), Is.Not.Null.And.Not.Empty);
+      Assert.IsNull(Value(dir, "Size"));
+      Assert.AreEqual(Trouble.NotFound, Fails(Previews.Properties(new Entry { Path = folder["fehlt"] })));
+    }
+
+    [Test] public void Knows_what_runs_code() {
+      var sh = Write("run.sh", Encoding.ASCII.GetBytes("#!/bin/sh\necho hi\n"));
+      var desktop = Write("app.desktop", Encoding.ASCII.GetBytes("[Desktop Entry]\nName=X\n"));
+      var elf = Write("binfile", new byte[] { 0x7F, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0 });
+      var txt = Write("safe.txt", Encoding.ASCII.GetBytes("hello\n"));
+      Assert.IsTrue(Previews.IsRisky(sh));
+      Assert.IsTrue(Previews.IsRisky(desktop));
+      Assert.IsTrue(Previews.IsRisky(elf));
+      Assert.IsFalse(Previews.IsRisky(txt));
+      Assert.IsFalse(Previews.IsRisky("/"));
+    }
+#endif
 
     [Test] public void Only_notes_what_would_be_opened_when_asked_to() {
       var log = folder["geöffnet.log"];
