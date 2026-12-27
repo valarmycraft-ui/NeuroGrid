@@ -501,10 +501,71 @@ namespace NeuroGrid.Core {
       var goal = Linux.ReadLink(from);
       if (!facts.IsLink || goal.Written == null) throw NoLink();
       (part.From, part.Attributes, part.ForFolder, part.Id) = (goal, facts.Mode, false, facts.Id);
-      // Preserve relative symlink text verbatim under Linux.
-      MakeLink(tree, part, goal.Written);
+      // Relative links keep their text and fit again by themselves. One with a full path into the tree would still lead to the original, which may be gone soon.
+      if (goal.Relative || !Linux.IsSameOrInside(goal.Written, tree.From) || HasDetour(goal.Written)) MakeLink(tree, part, goal.Written);
+      else {
+        part.Inner = goal.Written.Substring(tree.From.Length);
+        MakeLink(tree, part, final + part.Inner);
+      }
 #endif
     }
+
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>Where ".." leads depends on the links before it, so the text alone does not tell.</summary>
+    static bool HasDetour(string path) => Array.IndexOf(path.Split(Paths.Sep), "..") >= 0;
+
+    /// <summary>
+    /// Nothing can be added to or removed from a write-protected folder, not even by its owner. Opens those of a copy that still are as they were made. Protect closes them again.
+    /// </summary>
+    static List<Part> Unprotect(Tree tree) {
+      var opened = new List<Part>();
+      if (!tree.Parts.Exists(IsProtected)) return opened;
+      // Never through a link that has taken the place of a folder.
+      var real = new HashSet<string>();
+      foreach (var part in tree.Parts) {
+        if (part.Kind != PartKind.Folder || part.Copied < 0) continue;
+        if (part.Below.Length > 0 && !real.Contains(part.Below.Substring(0, part.Below.LastIndexOf(Paths.Sep)))) continue;
+        try {
+          var now = Linux.Look(tree.ToOf(part));
+          if (!now.IsFolder) continue;
+          real.Add(part.Below);
+          if (!IsProtected(part) || (now.Mode & 0x1FF) != (part.Attributes & 0x1FF)) continue;
+          Linux.SetMode(tree.ToOf(part), (ushort)(part.Attributes & 0x1FF | OwnerAll));
+          opened.Add(part);
+        } catch (Fail) { }
+      }
+      return opened;
+    }
+
+    static void Protect(Tree tree, List<Part> opened) {
+      for (var i = opened.Count - 1; i >= 0; i--) {
+        var path = tree.ToOf(opened[i]);
+        var mode = opened[i].Attributes & 0x1FF;
+        try {
+          var now = Linux.Look(path);
+          if (now.IsFolder && (now.Mode & 0x1FF) == (mode | OwnerAll)) Linux.SetMode(path, (ushort)mode);
+        } catch (Fail) { }
+      }
+    }
+
+    const uint OwnerAll = 0x1C0; // rwx------
+    static bool IsProtected(Part part) => part.Kind == PartKind.Folder && (part.Attributes & OwnerAll) != OwnerAll;
+
+    /// <summary>Better now than after copying all of it: throws if the originals could not be removed afterwards.</summary>
+    public static void EnsureRemovable(Tree tree) {
+      Linux.EnsureCanRemoveFrom(Paths.Parent(tree.From) ?? "/");
+      var above = new HashSet<string>();
+      foreach (var part in tree.Parts) {
+        if (part.Below.Length == 0 || !above.Add(part.Below.Substring(0, part.Below.LastIndexOf(Paths.Sep)))) continue;
+        var folder = Paths.Parent(tree.FromOf(part));
+        try {
+          Linux.EnsureCanRemoveFrom(folder);
+        } catch (Fail fail) {
+          Skip(null, folder, fail);
+        }
+      }
+    }
+#endif
 
     static Fail NoLink() => new Fail(Trouble.Other, () => L.T("solche Verknüpfungen lassen sich hier nicht anlegen", "such links cannot be created here"));
 
@@ -530,6 +591,17 @@ namespace NeuroGrid.Core {
 
     /// <summary>The copy gets another name than was thought, so links to things inside have to lead there.</summary>
     static void Redirect(Tree tree, string final) {
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var opened = tree.Parts.Exists(part => part.Inner != null) ? Unprotect(tree) : new List<Part>();
+      try {
+        RedirectLinks(tree, final);
+      } finally {
+        Protect(tree, opened);
+      }
+    }
+
+    static void RedirectLinks(Tree tree, string final) {
+#endif
       foreach (var part in tree.Parts) {
         if (part.Inner == null) continue;
         Remove(tree, part);
@@ -585,6 +657,9 @@ namespace NeuroGrid.Core {
     }
 
     public static string Discard(Tree tree) {
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Unprotect(tree);
+#endif
       for (var i = tree.Parts.Count - 1; i >= 0; i--) Remove(tree, tree.Parts[i]);
       try {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
@@ -734,6 +809,17 @@ namespace NeuroGrid.Core {
     }
 
     public static bool RemoveCopy(Tree tree, IFlow flow) {
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var opened = Unprotect(tree);
+      try {
+        return RemoveParts(tree, flow);
+      } finally {
+        Protect(tree, opened);
+      }
+    }
+
+    static bool RemoveParts(Tree tree, IFlow flow) {
+#endif
       var clean = true;
       for (var i = tree.Parts.Count - 1; i >= 0; i--) {
         if (flow.Cancelled) throw new Cancelled();

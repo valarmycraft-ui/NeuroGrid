@@ -768,6 +768,9 @@ namespace NeuroGrid.Core {
 
     /// <summary>To another drive: copies all of it, makes sure that it has arrived, and only then removes the originals.</summary>
     string MoveFar(Job job, Tree tree, string folder, string name, ConflictRule rule) {
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Transfer.EnsureRemovable(tree);
+#endif
       var how = How(job);
       how.Strict = true;
       var to = Place(job, tree, folder, name, rule, how, () => {

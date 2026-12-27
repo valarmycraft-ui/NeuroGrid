@@ -106,6 +106,7 @@ namespace NeuroGrid.Core {
     [DllImport(LibC, SetLastError = true)] static extern int symlinkat(byte* target, int newdirfd, byte* linkpath);
     [DllImport(LibC, SetLastError = true)] static extern int fsync(int fd);
     [DllImport(LibC, SetLastError = true)] static extern int fchmod(int fd, uint mode);
+    [DllImport(LibC, SetLastError = true)] static extern int fchmodat(int dirfd, byte* path, uint mode, int flags);
     [DllImport(LibC, SetLastError = true)] static extern int futimens(int fd, Timespec* times);
     [DllImport(LibC, SetLastError = true)] static extern int ftruncate(int fd, long length);
     [DllImport(LibC, SetLastError = true)] static extern int ioctl(int fd, ulong request, int arg);
@@ -116,6 +117,7 @@ namespace NeuroGrid.Core {
     [DllImport(LibC, SetLastError = true)] static extern long llistxattr(byte* path, byte* list, nuint size);
     [DllImport(LibC, SetLastError = true)] static extern long lgetxattr(byte* path, byte* name, byte* value, nuint size);
     [DllImport(LibC, SetLastError = true)] static extern int lsetxattr(byte* path, byte* name, byte* value, nuint size, int flags);
+    [DllImport(LibC, SetLastError = true)] static extern int faccessat(int dirfd, byte* path, int mode, int flags);
     [DllImport(LibC, EntryPoint = "realpath", SetLastError = true)] static extern IntPtr c_realpath(byte* path, byte* resolved);
 
     // --- Looking ---
@@ -444,7 +446,7 @@ namespace NeuroGrid.Core {
         if ((openStx.Mode & S_IFMT) != S_IFREG) throw new Fail(Trouble.Invalid, () => L.T("Pipes, Sockets und Gerätedateien lassen sich nicht kopieren", "Pipes, sockets and device files cannot be copied"));
 
         var mode = (uint)(openStx.Mode & 0x1FF); // rwxrwxrwx
-        fixed (byte* tp = toBytes) dstFd = openat(AT_FDCWD, tp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode);
+        fixed (byte* tp = toBytes) dstFd = openat(AT_FDCWD, tp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0x180 /* 0600 */);
         if (dstFd < 0) throw Core.Fail.Of(Errno);
         created = true;
 
@@ -459,7 +461,7 @@ namespace NeuroGrid.Core {
           copied = CopyDataSparseAware(srcFd, dstFd, total, progress);
         }
 
-        // Preserve times and xattrs BEFORE fchmod so read-only files (0444) do not block fsetxattr.
+        // The rights come last: attributes cannot be added to a write-protected file, not even through a handle that may write.
         var targetMount = MountOf(to, false);
         var fatLike = targetMount != null && (targetMount.IsFatLike || targetMount.IsNtfs || targetMount.IsFuse);
         CopyXattrs(srcFd, dstFd, fatLike, out _);
@@ -625,12 +627,29 @@ namespace NeuroGrid.Core {
       var bytes = ToBytesZ(path);
       int fd;
       fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0);
+      if (fd < 0 && Errno == EACCES) {
+        // Without the right to read it cannot be opened, but its owner may still change its rights. This handle does not lead anywhere else either.
+        fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_PATH | O_NOFOLLOW | O_CLOEXEC, 0);
+        if (fd < 0) return;
+        try {
+          fixed (byte* p = ToBytesZ("/proc/self/fd/" + fd)) fchmodat(AT_FDCWD, p, (uint)(mode & 0x1FF), 0);
+        } finally {
+          close(fd);
+        }
+        return;
+      }
       if (fd < 0) return;
       try {
         fchmod(fd, (uint)(mode & 0x1FF));
       } finally {
         close(fd);
       }
+    }
+
+    /// <summary>Throws if nothing can be removed from this folder: that takes rights to the folder, not to what is in it.</summary>
+    public static void EnsureCanRemoveFrom(string folder) {
+      const int W_OK = 2, X_OK = 1;
+      fixed (byte* p = ToBytesZ(folder)) if (faccessat(AT_FDCWD, p, W_OK | X_OK, 0) != 0) throw Core.Fail.Of(Errno);
     }
 
     public static void CreateFolder(string path, uint mode = 0x1ED /* 0755 */) {
@@ -841,10 +860,7 @@ namespace NeuroGrid.Core {
             return false;
           }
           // Check /proc/*/fd AFTER rename so no process can open the file under its original name in a TOCTOU window.
-          if (after.IsRegular && IsOpenForWriteElsewhere(after.Dev, after.Ino)) {
-            RestoreBack();
-            return false;
-          }
+          if (after.IsRegular && IsOpenForWriteElsewhere(after.Dev, after.Ino)) throw Core.Fail.Of(EBUSY);
           after.Changed = before.Changed;
 
           if (!still(after, tempPath)) {
