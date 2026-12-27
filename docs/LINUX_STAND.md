@@ -1,13 +1,48 @@
 # Linux-Portierung – Stand
 
-Letzte Aktualisierung: 2026-12-27  
+Letzte Aktualisierung: 2026-12-27 (Nachprüfung)  
 Branch: `Linux-Port` (abgezweigt von `Claude-hats-fertig-gemacht`, Ausgangscommit `e2aa7ef`)
 
-## Aktuelle Stufe
+## Aktueller Stand
 
-**Stufe 6 abgeschlossen – alle Prüfpunkte aus Abschnitt 9 von `docs/LINUX_AUFTRAG.md` belegt.**
-
+Alle Stufen sind umgesetzt. Eine unabhängige Nachprüfung hat danach 50 Mängel bestätigt; 49 sind behoben, einer (toter Netzwerkordner, siehe „Offen“) zum größten Teil.
 Fertiges AppImage: `Release/NeuroGrid-x86_64.AppImage` (33 MB, x86_64, statische `type2-runtime 20251108`, ohne VR).
+
+## Nachprüfung vom 27.12.2026
+
+Die Angaben weiter unten unter „Abnahme“ stammen aus dem ersten Durchgang. Zwei davon waren zu günstig:
+
+- **„226 von 226 Tests“:** Rund 100 der gemeinsamen Tests, vor allem die zur Dateisicherheit, waren auf Windows beschränkt und liefen unter Linux gar nicht. Sie laufen jetzt aus derselben Quelle auf beiden Systemen.
+- **„Windows unverändert“:** Der Windows-Zweig ließ sich wegen einer überzähligen Klammer in `InspectPlayer.cs` nicht übersetzen. Behoben; Spieler, Editor und Tests wurden mit Unitys Compiler und den Windows-Symbolen übersetzt (nur übersetzt, nicht gestartet).
+
+Behoben wurden unter anderem:
+
+- **Papierkorb:** Auf anderen Datenträgern Gelöschtes ließ sich nicht zurückholen; Namen über 245 Bytes, große Dateien und Ordner mit Pipes ließen sich nicht löschen.
+- **Verschieben zwischen Datenträgern:** Absolute Verknüpfungen zeigten auf das gelöschte Original; ACLs und Attribute schreibgeschützter Dateien gingen verloren; das Entfernen der Originale war sehr langsam und ist jetzt gebündelt (Notiz, Umbenennen, Prüfen, Entfernen).
+- **Wiederherstellung nach Absturz:** Notizen gehen nicht mehr verloren, wenn der Datenträger fehlt; ohne geschriebene Notiz wird nichts umbenannt.
+- **Ohne lesbare Einhängetabelle** wird nichts verändert.
+- **Netzwerkordner:** Ein toter Netzwerkordner blockierte Hub, Nachbarordner, Papierkorb und das Programmende. Vor dem Zugriff fragt jetzt `Core/Linux.Reach.cs` mit einem Thread nach, den Mono nicht kennt.
+- **Filme:** jetzt mit Ton, Springen und richtiger Geschwindigkeit, Hochkantfilme unverzerrt.
+- **Start und Ende:** Der zweite Start erkennt auch ein Programm mit Argumenten und eines, das gerade endet. Beim Beenden bleibt das Fenster bedienbar, bis aufgeräumt ist. Beendet wird mit `_exit`, weil `Environment.Exit` in Mono hängen kann.
+
+Belege am fertigen Programm (alles in eigenen Testordnern):
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| `tools/build.sh`, `tools/test.sh`, `tools/pack.sh` | Exit 0, **422 von 422 Tests** (0 übersprungen) |
+| Kopieren, Löschen, DataRecycler, Rückgängig über die Dialoge | Prüfsummen der Originale unverändert, 0 Probleme |
+| Beenden mitten im Kopieren von 3000 Dateien | nach 3 s Kopieren sauber beendet, kein Rest am Ziel, 3000 Originale vorhanden |
+| Filme (hochkant, variable Rate, 120/s, zerstört, 10 min mit Springen) | Position läuft in Echtzeit, 97–100 Bilder/s, Speicher gleichbleibend etwa 714 MB, keine `ffmpeg`-Reste |
+| Normaler Start 3 von 3, `-force-glcore`, `--appimage-extract-and-run` aus „Mein Ordner äöü“ | Exit 0, keine Ausnahmen |
+| Zweiter Start, danach `SIGTERM` | zweiter endet nach 1 s, erster endet sauber |
+
+### Offen
+
+- Stirbt ein Netzwerkordner genau während eines Zugriffs, kann das Programm weiterhin stehen bleiben, bis der Server antwortet. Ganz verhindern ließe sich das nur mit einem eigenen Hilfsprozess.
+- Kopieren vieler kleiner Dateien ist langsam (etwa 21 ms je Datei), weil jede einzeln auf den Datenträger gesichert wird.
+- Auf Dateisystemen ohne `RENAME_NOREPLACE` und ohne harte Links bleiben Originale beim Verschieben liegen, mit Meldung.
+- Ein Start mit Ordner als Argument öffnet wie unter Windows ein eigenes Fenster neben dem laufenden; beide schreiben dieselben Einstellungen.
+- Nicht erneut gemacht: frischer Klon und der 10-Minuten-Lauf.
 
 ## Umgebung (geprüft)
 
@@ -37,7 +72,7 @@ Fertiges AppImage: `Release/NeuroGrid-x86_64.AppImage` (33 MB, x86_64, statische
 ## Wichtige Befunde & Entscheidungen
 
 1. **Branch-Name `Linux-Port`:** Vom Nutzer ausdrücklich angefordert.
-2. **Mono-Bug in `ProcessStartInfo.ArgumentList`:** Unity 6000.7.1f1 Mono baut aus `ArgumentList` einen Windows-artigen Kommandozeilenstring und lässt `'`/`\` ungeschützt, was `ffmpeg` und Dateinamen mit `'` abstürzen ließ. **Lösung:** POSIX-Single-Quoting (`QuoteArg`/`JoinArgs`) in `Linux.Shell.cs`, `InspectDecoder.cs`, `InspectPlayer.cs`. Durch `RunTool_preserves_special_characters_in_arguments` belegt.
+2. **Mono-Bug in `ProcessStartInfo.ArgumentList`:** Unity 6000.7.1f1 Mono baut aus `ArgumentList` einen Windows-artigen Kommandozeilenstring und lässt `'`/`\` ungeschützt, was `ffmpeg` und Dateinamen mit `'` abstürzen ließ. **Lösung:** POSIX-Single-Quoting (`QuoteArg`/`JoinArgs`) in `Linux.Shell.cs`. Durch `RunTool_preserves_special_characters_in_arguments` belegt.
 3. **freedesktop Trash Sekundenrundung:** `.trashinfo` speichert `DeletionDate` sekundengenau. `MoveOne` rundet `RecycledItem.Deleted` auf volle Sekunden.
 4. **NVIDIA + Wayland + XWayland:** Auf diesem System hing der Standard-`x11`-Start (XWayland) vor `[Vulkan init]`. Mit `SDL_VIDEODRIVER=wayland` und `__NV_DISABLE_EXPLICIT_SYNC=1` (verhindert `wp_linux_drm_syncobj_manager_v1: error 0: surface already exists`) laufen Vulkan und OpenGL Core 4.5 flüssig und fehlerfrei. `AppRun` setzt `__NV_DISABLE_EXPLICIT_SYNC=1` automatisch unter Wayland + NVIDIA.
 5. **`Sky.shader` Reversed-Z-Fix:** `o.pos.z = 0;` verdeckte unter OpenGL Core Boden, Kisten, Karten und Pfeiler. Korrigiert mit `#if UNITY_REVERSED_Z o.pos.z = 0; #else o.pos.z = o.pos.w; #endif`.
@@ -45,18 +80,19 @@ Fertiges AppImage: `Release/NeuroGrid-x86_64.AppImage` (33 MB, x86_64, statische
 7. **Unity OpenXR WebGL-Seiteneffekt:** Unitys OpenXR-Editor-Paket schreibt beim Projektöffnen automatisch einen WebGL-Eintrag nach `Assets/XR/Settings/OpenXR Package Settings.asset`. Vor jedem Commit mit `git checkout --` zurückgesetzt, damit `Assets/XR` unverändert bleibt.
 8. **Feste AppImage-Versionen:** `appimagetool` `1.9.1` (`sha256:ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0`) und `type2-runtime` `20251108` (`sha256:2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d`).
 
-## Windows-spezifische Tests (mit `#if` auf Windows beschränkt)
+## Tests nur für Windows
 
-Grund für alle `#if`-Abgrenzungen: Windows-spezifische Konzepte (`C:\`, `\\server\share`, Case-Insensitivity, 8.3/Endpunkt-/Reservierte Namen, NTFS-Reparse-Points/ADS/`Zone.Identifier`, Shell-Kontext, Windows-Papierkorb, `ReadDirectoryChangesW`). Wo ein Linux-Gegenstück existiert, läuft es direkt unter `#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX`:
-- `ArchiveTests.cs`: `Leaves_out_what_Windows_cannot_have_and_says_so` (Windows-verbotene Zeichen/Namen)
-- `DiskTests.cs`: 16 Windows-Tests (Linux-Gegenstück: 6 Tests in `DiskTests.cs` + `Special_filenames_and_10000_entries_can_be_listed` & `Symlink_loop_and_locked_folder_do_not_hang` in `LinuxTests.cs`)
-- `PathsTests.cs`: 6 Windows-Pfadtests (6 Linux-Gegenstücke in derselben Datei)
-- `PreviewTests.cs`: Windows-Shell-Typnamen, Endpunkt-/Leerzeichen-Kollision, Windows-Eigenschaften/Endungen (Linux-Gegenstücke in derselben Datei)
-- `SelectionTests.cs`, `BagTests.cs`, `HistoryTests.cs`, `StoreTests.cs`: Windows-`C:\`/Case-Insensitivity-Varianten (Linux-Gegenstücke in denselben Dateien)
-- `JobMarkTests.cs`, `JobsTests.cs`, `RecycleTests.cs`, `TransferTests.cs`, `WatchTests.cs`: Windows-Varianten (Linux-Gegenstücke mit `/`, xattrs, freedesktop Trash, `inotify` in denselben Dateien und in `LinuxTests.cs`)
-- `TestFolder.cs`: `Junction` (`mklink /J` → Symlink), `Lock` (`icacls` → `chmod 0000`)
+Nur Tests, deren Gegenstand es unter Linux nicht gibt. Zu jedem gibt es ein Linux-Gegenstück, soweit sinnvoll:
 
-## Abnahme nach Abschnitt 9 (alle Befehle und Ergebnisse)
+- `ArchiveTests`: `Leaves_out_what_Windows_cannot_have_and_says_so` (verbotene Namen, Streams)
+- `DiskTests`: `ReadsNetworkShares`, `ReadsSpecialFoldersOfWindows`, `TellsLinksFromPlaceholders` (Verwaltungsfreigabe, `C:\Users`, Reparse-Points)
+- `WatchTests`: `LooksAtNetworkSharesByItself` (Verwaltungsfreigabe)
+- `JobMarkTests`: `Calls_back_threads_that_wait_for_a_dead_computer` (`CancelSynchronousIo`)
+- `PathsTests`: Laufwerksbuchstaben, UNC- und Gerätepfade, Vergleich ohne Groß/Klein, reservierte Namen
+- `PreviewTests`: `Does_not_open_what_Windows_takes_for_another_file` (Punkt oder Leerzeichen am Ende), Programmsymbole
+- `RecycleTests`: `Does_not_delete_what_Windows_would_mistake_for_something_else`, `Tells_which_name_Windows_cannot_move_to_the_bin`, `A_name_Windows_cannot_handle_does_not_keep_the_others_from_the_bin`, Größengrenze aus der Registry
+
+## Abnahme nach Abschnitt 9 (erster Durchgang, vor der Nachprüfung)
 
 - [x] **Frischer lokaler Klon (`~/.cache/neurogrid-test-clone`, Branch `Linux-Port`):** `./tools/build.sh && ./tools/test.sh && ./tools/pack.sh` ohne Handarbeit in `1 min 37 s`, Exit `0`:
   - `Fertig: .../Builds/NeuroGrid-Linux/NeuroGrid`
@@ -80,12 +116,13 @@ Grund für alle `#if`-Abgrenzungen: Windows-spezifische Konzepte (`C:\`, `\\serv
 
 ## Nicht geprüft
 
-- Windows-Fassung (Code unverändert hinter `#if`, auf Linux nicht bau-/testbar)
+- Windows-Fassung im Betrieb (nur übersetzt)
+- Tonausgabe mit den Ohren (Tonuhr läuft, gehört hat es niemand)
 - Andere Linux-Distributionen, X11-Sitzungen, andere Grafikkarten (AMD/Intel) und Treiber
 - VR / OpenXR (unter Linux nicht enthalten)
 - Echte physische Maus- und Tastaturbedienung durch den Agenten (Simulation schaltet echte Eingabegeräte ab)
 - Echte USB-Sticks (FAT/exFAT/NTFS) und echte Netzwerkfreigaben (NFS/SMB/SSHFS)
 - Wiederherstellen aus dem Papierkorb direkt über Dolphin/Nautilus (Format nach freedesktop 1.0 geprüft, GUI-Klick in Dolphin/Nautilus nicht ausgeführt)
 - Durchgängiger 10-Minuten-RSS-Speicherverlauf (siehe Hinweis oben; 3 Stichproben über Raumwechsel waren stabil ~550–565 MB)
-- Zweiter paralleler Start der fertigen AppImage-Instanz mit Fokus-Wechsel unter Wayland
+- Ob das offene Fenster beim zweiten Start unter Wayland nach vorn kommt
 - Langfristige `AppImage`-Nutzung auf einem System ohne `libfuse2` (statische `type2-runtime 20251108` ist eingebettet, `--appimage-extract-and-run` geprüft)
