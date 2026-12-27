@@ -20,20 +20,14 @@ namespace NeuroGrid.Core {
     internal static Func<string, string> TestTopDir;
     internal static Func<string, bool> TestDisableTrash;
 
+    const int PatienceMs = 1500;
+
     sealed class FreedesktopBin : IBin {
       public long Capacity(string root) {
         if (TestDisableTrash != null && TestDisableTrash(root)) return 0;
         if (Linux.IsRootUser) return 0;
-        var trash = FindOrPrepareTrash(root, false, out _, out _);
-        if (trash == null) return 0;
-        try {
-          // On Linux there is no fixed % cap like Windows BitBucket; report free space on that mount.
-          var probe = Linux.Exists(trash) ? trash : (Paths.Parent(trash) ?? "/");
-          var free = Linux.Space(probe).Free;
-          return free > 0 ? free : long.MaxValue / 2;
-        } catch (Fail) {
-          return 0;
-        }
+        // Things only get another path on the same drive, which needs no space. So a file goes into the trash even if it is larger than what is still free.
+        return FindOrPrepareTrash(root, false, out _, out _) == null ? 0 : long.MaxValue / 2;
       }
 
       public void Trash(IReadOnlyList<string> paths, Func<string, Fail> check, Func<bool> cancelled, Action<string, RecycledItem, Fail> done) {
@@ -183,7 +177,7 @@ namespace NeuroGrid.Core {
 
       // Step 1: Reserve unique .trashinfo atomically with O_CREAT | O_EXCL | O_NOFOLLOW.
       for (var n = 1; n < 10000; n++) {
-        var trashName = Names.Numbered(originalName, n, facts.IsFolder);
+        var trashName = NameInTrash(originalName, n, facts.IsFolder);
         var infoPath = Paths.Join(infoDir, trashName + ".trashinfo");
         var dataPath = Paths.Join(filesDir, trashName);
 
@@ -227,6 +221,20 @@ namespace NeuroGrid.Core {
         }
       }
       throw new Fail(Trouble.Conflict, () => L.T("Es gibt im Papierkorb schon zu viele Einträge mit diesem Namen", "There are already too many entries with this name in the recycle bin"));
+    }
+
+    /// <summary>A name may have 255 bytes, but the one of its description is longer. So it gets shorter in the trash; the description knows the real one.</summary>
+    static string NameInTrash(string name, int n, bool isFolder) {
+      const int most = Linux.MaxNameBytes - 10 /* .trashinfo */;
+      var text = Names.Numbered(name, n, isFolder);
+      if (Linux.ByteLength(text) <= most) return text;
+      var (stem, extension) = Names.Split(name, isFolder);
+      if (Linux.ByteLength(extension) > most / 2) (stem, extension) = (name, "");
+      while (Linux.ByteLength(text) > most) {
+        stem = stem.Substring(0, stem.Length - (stem.Length > 1 && char.IsLowSurrogate(stem[stem.Length - 1]) ? 2 : 1));
+        text = n < 2 ? stem + extension : $"{stem} ({n}){extension}";
+      }
+      return text;
     }
 
     static void TryUnlinkInfo(string infoPath) {
@@ -301,8 +309,23 @@ namespace NeuroGrid.Core {
         }
       }
       all.Sort((a, b) => b.Deleted.CompareTo(a.Deleted));
+      Measure(all, token);
       return all;
     }, token);
+
+    /// <summary>Descriptions do not tell how large folders are. Counting very large ones is not worth waiting for: they stay at 0, as everything after them.</summary>
+    static void Measure(List<RecycledItem> items, CancellationToken token) {
+      using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+      limit.CancelAfter(PatienceMs);
+      foreach (var item in items) {
+        try {
+          if (item.IsFolder && Linux.Look(item.Data).IsFolder) item.Size = Transfer.Collect(item.Data, new Quiet(limit.Token), new List<Func<string>>()).Bytes;
+        } catch (Fail) {
+        } catch (Cancelled) {
+          return;
+        }
+      }
+    }
 
     internal static List<RecycledItem> ListFolder(string trashDir, string relBase, CancellationToken token = default) {
       var list = new List<RecycledItem>();
@@ -322,10 +345,31 @@ namespace NeuroGrid.Core {
           var name = reader.Name.ToString();
           if (!name.EndsWith(".trashinfo", StringComparison.Ordinal)) continue;
           var item = Read(Paths.Join(infoDir, name), relBase);
-          if (item != null) list.Add(item);
+          if (item == null) continue;
+          item.IsFolder |= LeadsToFolder(item);
+          list.Add(item);
         }
       }
       return list;
+    }
+
+    /// <summary>A link to a folder counts as one, as in the lists of folders. A relative one is looked at from where it was.</summary>
+    static bool LeadsToFolder(RecycledItem item) {
+      try {
+        if (!Linux.Look(item.Data).IsLink) return false;
+        var goal = Linux.ReadLink(item.Data);
+        return Linux.LookThrough(goal.Relative ? Paths.Join(Paths.Parent(item.Original) ?? "/", goal.Written) : goal.Written).IsFolder;
+      } catch (Fail) {
+        return false;
+      }
+    }
+
+    /// <summary>The top of the drive that $topdir/.Trash-$uid and $topdir/.Trash/$uid belong to: their descriptions give paths from there. Null for the trash in the home folder.</summary>
+    static string TopOfTrash(string trashDir) {
+      var above = Paths.Parent(trashDir);
+      if (above == null) return null;
+      if (Paths.Name(trashDir).StartsWith(".Trash-", StringComparison.Ordinal)) return above;
+      return Paths.Name(above) == ".Trash" ? Paths.Parent(above) : null;
     }
 
     internal static RecycledItem Read(string infoPath, string relBase = null) {
@@ -343,12 +387,12 @@ namespace NeuroGrid.Core {
           }
           content = Encoding.UTF8.GetString(bytes, 0, read);
         }
-        var item = Parse(content, relBase);
+        var trashDir = Paths.Parent(Paths.Parent(infoPath));
+        var item = Parse(content, relBase ?? TopOfTrash(trashDir));
         if (item == null) return null;
         var infoName = Paths.Name(infoPath);
         if (!infoName.EndsWith(".trashinfo", StringComparison.Ordinal)) return null;
         var baseName = infoName.Substring(0, infoName.Length - ".trashinfo".Length);
-        var trashDir = Paths.Parent(Paths.Parent(infoPath));
         item.Info = infoPath;
         item.Data = Paths.Join(Paths.Join(trashDir, "files"), baseName);
         var data = Linux.Look(item.Data);

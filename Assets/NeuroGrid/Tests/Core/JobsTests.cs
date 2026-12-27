@@ -1,4 +1,3 @@
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -7,9 +6,12 @@ using System.Text;
 using System.Threading;
 using NeuroGrid.Core;
 using NUnit.Framework;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using Win32 = NeuroGrid.Core.Linux;
+#endif
 
 namespace NeuroGrid.Tests {
-  /// <summary>A recycle bin like the one of Windows, but in a test folder.</summary>
+  /// <summary>A recycle bin like the one of Windows or, on Linux, of freedesktop.org, but in a test folder.</summary>
   sealed class FakeBin : IBin {
     readonly string folder;
     int count;
@@ -24,7 +26,12 @@ namespace NeuroGrid.Tests {
     public long Capacity(string root) => Ask != null ? Ask() : Limit;
 
     public void Trash(IReadOnlyList<string> paths, Func<string, Fail> check, Func<bool> cancelled, Action<string, RecycledItem, Fail> done) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Directory.CreateDirectory(folder);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Directory.CreateDirectory(Paths.Join(folder, "files"));
+      Directory.CreateDirectory(Paths.Join(folder, "info"));
+#endif
       foreach (var path in paths) {
         if (cancelled()) return;
         Asked.Add(path);
@@ -34,19 +41,35 @@ namespace NeuroGrid.Tests {
           continue;
         }
         if (Broken) {
-          done(path, null, Fail.Of(32));
+          done(path, null, Fail.Of(InUse));
           continue;
         }
         var id = ++count + Path.GetExtension(path);
-        Win32.Move(path, Paths.Join(folder, "$R" + id));
-        var info = Paths.Join(folder, "$I" + id);
+        Win32.Move(path, Data(folder, id));
+        var info = Info(folder, id);
         File.WriteAllBytes(info, Describe(path, 1, DateTime.UtcNow));
         done(path, RecycleBin.Read(info), null);
       }
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    const int InUse = 32;
+    /// <summary>Where the bin keeps the thing itself, and what describes it.</summary>
+    public static string Data(string folder, string id) => Paths.Join(folder, "$R" + id);
+    public static string Info(string folder, string id) => Paths.Join(folder, "$I" + id);
+
     public static byte[] Describe(string path, long size, DateTime time) =>
       BitConverter.GetBytes(2L).Concat(BitConverter.GetBytes(size)).Concat(BitConverter.GetBytes(time.ToFileTimeUtc())).Concat(BitConverter.GetBytes(path.Length + 1)).Concat(Encoding.Unicode.GetBytes(path + "\0")).ToArray();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    const int InUse = Linux.EBUSY;
+    /// <summary>Where the bin keeps the thing itself, and what describes it.</summary>
+    public static string Data(string folder, string id) => Paths.Join(Paths.Join(folder, "files"), id);
+    public static string Info(string folder, string id) => Paths.Join(Paths.Join(folder, "info"), id + ".trashinfo");
+
+    /// <summary>The size is not part of the description here.</summary>
+    public static byte[] Describe(string path, long size, DateTime time) =>
+      Encoding.ASCII.GetBytes($"[Trash Info]\nPath={LinuxTrash.EncodeTrashPath(path)}\nDeletionDate={time.ToLocalTime():yyyy-MM-ddTHH:mm:ss}\n");
+#endif
   }
 
   /// <summary>What the tests of writing have in common.</summary>
@@ -69,12 +92,31 @@ namespace NeuroGrid.Tests {
 
     /// <summary>Also takes what is write-protected.</summary>
     protected static void Remove(string path) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var tree = Transfer.Collect(path, new Quiet());
       for (var i = tree.Parts.Count - 1; i >= 0; i--) Win32.Delete(tree.FromOf(tree.Parts[i]), _ => true);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      if (!Linux.Exists(path)) return;
+      var tree = Transfer.Collect(path, new Quiet());
+      // Nothing can be taken out of a write-protected folder here.
+      foreach (var part in tree.Parts) if (part.Kind == PartKind.Folder) Linux.SetMode(tree.FromOf(part), 0x1ED /* 0755 */);
+      for (var i = tree.Parts.Count - 1; i >= 0; i--) {
+        try { Linux.Delete(tree.FromOf(tree.Parts[i]), _ => true); } catch (Fail) { }
+      }
+#endif
     }
 
     protected string At(params string[] names) => at.At(names);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     protected void Put(string name, string text = null) => File.WriteAllText(At(name), text ?? name);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>The tests are shared with Windows and separate folders with a backslash.</summary>
+    protected void Put(string name, string text = null) {
+      var path = name.StartsWith("/", StringComparison.Ordinal) ? name : At(name.Split('\\'));
+      Directory.CreateDirectory(Path.GetDirectoryName(path));
+      File.WriteAllText(path, text ?? name);
+    }
+#endif
     protected string Read(params string[] names) => File.ReadAllText(At(names));
     protected string List(params string[] names) => string.Join(" ", Directory.GetFileSystemEntries(names.Length == 0 ? at.Path : At(names)).Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal));
     protected bool Is(params string[] names) => Win32.Exists(At(names));
@@ -82,9 +124,14 @@ namespace NeuroGrid.Tests {
 
     /// <summary>A file with holes, which takes no time to make.</summary>
     protected void PutLarge(string name, long size) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       using var file = new FileStream(At(name), FileMode.CreateNew);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      using var file = new FileStream(At(name.Split('\\')), FileMode.CreateNew);
+#endif
       file.SetLength(size);
     }
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     protected static void Attach(string path, string stream, string text) {
       using var file = Win32.CreateStream(path, stream);
       var bytes = Encoding.UTF8.GetBytes(text);
@@ -94,6 +141,12 @@ namespace NeuroGrid.Tests {
       using var reader = new StreamReader(Win32.OpenRead(path, stream));
       return reader.ReadToEnd();
     }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>What Windows keeps in a stream is an extended attribute here.</summary>
+    static string Xattr(string name) => name.StartsWith("user.", StringComparison.Ordinal) ? name : "user." + name;
+    protected static void Attach(string path, string name, string text) => Assert.IsTrue(Linux.TryWriteXattr(path, Xattr(name), Encoding.UTF8.GetBytes(text)), "attached");
+    protected static string Attached(string path, string name) => Linux.ReadXattr(path, Xattr(name)) is { } bytes ? Encoding.UTF8.GetString(bytes) : null;
+#endif
 
     /// <summary>Without a bin, unless one is given.</summary>
     internal Jobs Make(JobTools tools = null) {
@@ -126,6 +179,17 @@ namespace NeuroGrid.Tests {
   }
 
   public class JobsTests : JobCase {
+    /// <summary>Names that cannot exist, or that something called "neu" has taken, and what a drive says that cannot read.</summary>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    static string SystemFolder => Environment.GetEnvironmentVariable("SystemRoot");
+    const string Impossible = "x?", Reserved = "con", Taken = "NEU";
+    const int ReadError = 1117;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    const string SystemFolder = "/usr";
+    const string Impossible = "x/y", Reserved = "..", Taken = "neu";
+    const int ReadError = Linux.EIO;
+#endif
+
     [Test] public void Renames_never_over_something_else_and_undoes_it() {
       Put("a.txt");
       Put("b.txt");
@@ -136,7 +200,7 @@ namespace NeuroGrid.Tests {
       Bad(jobs.Rename(At("a.txt"), "ordner"));
       Bad(jobs.Rename(At("fehlt"), "x"));
       Assert.AreEqual(("a.txt", "b.txt", ""), (Read("a.txt"), Read("b.txt"), jobs.UndoLabel));
-      Assert.Throws<FileTrouble>(() => jobs.Rename(At("a.txt"), "x?"));
+      Assert.Throws<FileTrouble>(() => jobs.Rename(At("a.txt"), Impossible));
 
       var job = Good(jobs.Rename(At("a.txt"), "A.txt"));
       Assert.AreEqual((At("A.txt"), at.Path, At("a.txt")), (job.Results.Single(), job.Folders.Single(), job.Moved.Single().From));
@@ -180,18 +244,34 @@ namespace NeuroGrid.Tests {
 
     [Test] public void Another_name_of_the_same_file_is_taken() {
       Put("a.txt");
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       TestFolder.Run("cmd.exe", $"/d /c mklink /H \"{At("b.txt")}\" \"{At("a.txt")}\"");
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      TestFolder.Run("ln", $"\"{At("a.txt")}\" \"{At("b.txt")}\"");
+#endif
       Bad(Make().Rename(At("a.txt"), "b.txt"));
       Assert.AreEqual("a.txt b.txt ziel", List());
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // The same where a drive cannot rename without replacing.
+      Linux.TestNoRenameNoReplace = true;
+      try {
+        Bad(Make().Rename(At("a.txt"), "b.txt"));
+      } finally {
+        Linux.TestNoRenameNoReplace = false;
+      }
+      Assert.AreEqual("a.txt b.txt ziel", List());
+#endif
     }
 
     [Test] public void A_folder_may_tell_upper_from_lower_case() {
       at.Folder("linux");
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       try {
         TestFolder.Run("fsutil.exe", $"file setCaseSensitiveInfo \"{At("linux")}\" enable");
       } catch (AssertionException) {
         Assert.Ignore("not possible here");
       }
+#endif
       Put("linux\\README.md", "gross");
       Put("linux\\readme.md", "klein");
       Bad(Make().Rename(At("linux", "README.md"), "readme.md"));
@@ -200,27 +280,56 @@ namespace NeuroGrid.Tests {
 
     [Test] public void Leaves_drives_Windows_and_the_folders_of_the_user_alone() {
       var bin = new FakeBin(At("bin")) { Limit = long.MaxValue, Broken = true };
+      void Refused(Job job) {
+        Bad(job);
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        // Jobs report what is thrown inside of them, so the message tells whether it got that far.
+        StringAssert.DoesNotContain("must not get here", job.Message);
+#endif
+      }
       var jobs = Make(new JobTools { Bin = bin, Move = (from, to) => Assert.Fail("must not get here"), Copy = (from, to, progress) => Assert.Fail("must not get here") });
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var windows = Environment.GetEnvironmentVariable("SystemRoot");
       var home = Environment.GetEnvironmentVariable("USERPROFILE");
       var kept = new[] {
         "C:\\", windows, Path.Combine(windows, "notepad.exe"), home, Path.GetDirectoryName(home), Path.Combine(home, "AppData"), "C:\\$Recycle.Bin", "C:\\Program Files", "C:\\PROGRA~1",
         "C:\\Documents and Settings\\" + Path.GetFileName(home), "\\\\localhost\\C$\\Windows\\notepad.exe", "\\\\localhost\\C$\\Program Files", "c:/users/./x/../" + Path.GetFileName(home),
       };
+      const string drive = "C:\\";
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      const string windows = "/usr", drive = "/";
+      var home = Environment.GetEnvironmentVariable("HOME");
+      // Also when a link leads to the folder above it.
+      at.Junction(At("umweg"), Path.GetDirectoryName(home));
+      var kept = new[] {
+        "/", windows, "/usr/bin/env", home, Path.GetDirectoryName(home), Path.Combine(home, ".config"), "/etc", "/etc/passwd", "/boot", "/efi", "/dev", "/dev/shm", "/proc", "/sys", "/run", "/var", "/opt", "/root",
+        Path.Combine(home, ".local"), Path.Combine(home, ".local/share"), Path.Combine(home, ".local/share/Trash"), Path.Combine(home, ".ssh"), Path.Combine(home, ".gnupg"),
+        At("umweg", Path.GetFileName(home)), "/proc/self/root" + home, "/" + Path.GetDirectoryName(home) + "/./x/../" + Path.GetFileName(home),
+      };
+#endif
       foreach (var path in kept) {
-        Bad(jobs.Trash(One(path)));
-        Bad(jobs.Rename(path, "x"));
-        Bad(jobs.Move(One(path), Target));
+        Refused(jobs.Trash(One(path)));
+        Refused(jobs.Rename(path, "x"));
+        Refused(jobs.Move(One(path), Target));
       }
       Assert.IsEmpty(bin.Asked);
       Put("a.txt");
       Bad(jobs.Copy(One(At("a.txt")), windows));
       Bad(jobs.NewFolder(windows, "neu"));
-      Bad(jobs.Copy(One("C:\\"), Target));
+      Bad(jobs.Copy(One(drive), Target));
       Assert.Throws<FileTrouble>(() => jobs.Trash(One("relativ")));
       Assert.Throws<FileTrouble>(() => jobs.Trash(new string[0]));
       Assert.AreEqual("", jobs.UndoLabel);
     }
+
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    [Test] public void Leaves_the_named_folders_of_the_user_alone() {
+      var home = Environment.GetEnvironmentVariable("HOME");
+      Put(Path.Combine(Environment.GetEnvironmentVariable("XDG_CONFIG_HOME"), "user-dirs.dirs"), "# XDG_VIDEOS_DIR=\"$HOME/nicht\"\nXDG_DOCUMENTS_DIR=\"$HOME/Meine Dokumente\"\nXDG_DOWNLOAD_DIR=\"/mnt/daten/Neues\"\n");
+      var kept = Guard.BuildProtected();
+      Assert.AreEqual((true, true, false), (kept.Contains(home + "/Meine Dokumente"), kept.Contains("/mnt/daten/Neues"), kept.Contains(home + "/nicht")));
+    }
+#endif
 
     [Test] public void Takes_away_a_dot_at_the_end_of_a_name() {
       at.File("foo.", "mit Punkt");
@@ -233,10 +342,10 @@ namespace NeuroGrid.Tests {
       var jobs = Make();
       Assert.AreEqual(At("neu"), Good(jobs.NewFolder(at.Path, "neu")).Results.Single());
       Good(jobs.NewTextFile(At("neu"), "a.txt"));
-      StringAssert.Contains("gibt es hier schon", Bad(jobs.NewFolder(at.Path, "NEU")).Message);
+      StringAssert.Contains("gibt es hier schon", Bad(jobs.NewFolder(at.Path, Taken)).Message);
       Bad(jobs.NewTextFile(at.Path, "neu"));
       Bad(jobs.NewTextFile(At("fehlt"), "a.txt"));
-      Assert.Throws<FileTrouble>(() => jobs.NewFolder(at.Path, "con"));
+      Assert.Throws<FileTrouble>(() => jobs.NewFolder(at.Path, Reserved));
       Put("neu\\a.txt", "jetzt steht etwas drin");
       StringAssert.Contains("nicht mehr leer", Bad(jobs.Undo()).Message);
       Bad(jobs.Undo());
@@ -270,7 +379,7 @@ namespace NeuroGrid.Tests {
     [Test] public void Keeps_an_undo_that_did_not_work_for_later() {
       Put("a.txt");
       var broken = false;
-      var jobs = Make(new JobTools { Move = (from, to) => { if (broken) throw Fail.Of(1117); Win32.Move(from, to); } });
+      var jobs = Make(new JobTools { Move = (from, to) => { if (broken) throw Fail.Of(ReadError); Win32.Move(from, to); } });
       Good(jobs.Rename(At("a.txt"), "b.txt"));
       broken = true;
       Bad(jobs.Undo());
@@ -297,7 +406,14 @@ namespace NeuroGrid.Tests {
 
     [Test] public void Goes_back_to_the_top_of_a_drive() {
       Jobs.MakeFolder(Path.GetPathRoot(at.Path));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Assert.Throws(Is_Gone, () => Jobs.MakeFolder("B:\\gibt es\\nicht"));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // As with /run/media/somebody, where only the system can create the place of a drive.
+      Linux.SetMode(at.Folder("fest"), 0x16D /* 0555 */);
+      Assert.Throws(Is_Gone, () => Jobs.MakeFolder(At("fest", "gibt es", "nicht")));
+      Assert.AreEqual("", List("fest"));
+#endif
       Jobs.MakeFolder(At("neu", "tief", "tiefer"));
       Assert.AreEqual("tiefer", List("neu", "tief"));
     }
@@ -349,8 +465,14 @@ namespace NeuroGrid.Tests {
     }
 
     [Test] public void Ends_in_the_middle_of_work_without_leftovers() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       PutLarge("gross.bin", 400L << 20);
       var jobs = Make();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // Some drives copy without delay, however large it is. This one takes its time before the copy is finished.
+      Put("gross.bin");
+      var jobs = Make(new JobTools { Copy = (from, to, progress) => Linux.CopyFile(from, to, done => !SpinWait.SpinUntil(() => !progress(done), 10_000)) });
+#endif
       var first = jobs.Copy(One(At("gross.bin")), Target);
       var second = jobs.Copy(One(At("gross.bin")), at.Path);
       TestFolder.Until(() => first.DoneBytes > 0 || first.Finished, "started");
@@ -395,7 +517,7 @@ namespace NeuroGrid.Tests {
       Assert.AreEqual("IntoItself!", Look(At("q", "innen"), true, At("q")));
       Assert.AreEqual("SameFolder", Look(at.Path, false, At("a.txt")));
       Assert.AreEqual("SameFolder!", Look(at.Path, true, At("a.txt")));
-      Assert.AreEqual("Protected!", Look(Target, true, Environment.GetEnvironmentVariable("SystemRoot")));
+      Assert.AreEqual("Protected!", Look(Target, true, SystemFolder));
       var taken = Conflicts.Check(One(At("a.txt")), Target).Result.Single();
       Assert.AreEqual((At("a.txt"), At("ziel", "a.txt")), (taken.Path, taken.Existing));
       StringAssert.Contains("a.txt", taken.Text);
@@ -404,179 +526,3 @@ namespace NeuroGrid.Tests {
     }
   }
 }
-#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Text;
-using NeuroGrid.Core;
-using NUnit.Framework;
-
-namespace NeuroGrid.Tests {
-  /// <summary>Linux FakeBin backed by freedesktop Trash layout inside the test folder.</summary>
-  sealed class FakeBin : IBin {
-    readonly string folder;
-    int count;
-    public long Limit = 1000;
-    public Func<long> Ask;
-    public bool Broken;
-    public Action<string> Before;
-    public readonly List<string> Asked = new List<string>();
-    public string Folder => folder;
-
-    public FakeBin(string folder) => this.folder = folder;
-    public long Capacity(string root) => Ask != null ? Ask() : Limit;
-
-    public void Trash(IReadOnlyList<string> paths, Func<string, Fail> check, Func<bool> cancelled, Action<string, RecycledItem, Fail> done) {
-      var filesDir = Path.Combine(folder, "files");
-      var infoDir = Path.Combine(folder, "info");
-      Directory.CreateDirectory(filesDir);
-      Directory.CreateDirectory(infoDir);
-      foreach (var path in paths) {
-        if (cancelled()) return;
-        Asked.Add(path);
-        Before?.Invoke(path);
-        if (check(path) is { } objection) {
-          done(path, null, objection);
-          continue;
-        }
-        if (Broken) {
-          done(path, null, Fail.Of(Linux.EBUSY));
-          continue;
-        }
-        var id = ++count + "_" + Paths.Name(path);
-        var dataPath = Path.Combine(filesDir, id);
-        var infoPath = Path.Combine(infoDir, id + ".trashinfo");
-        Linux.Move(path, dataPath);
-        var encoded = LinuxTrash.EncodeTrashPath(path);
-        File.WriteAllText(infoPath, $"[Trash Info]\nPath={encoded}\nDeletionDate={DateTime.Now:yyyy-MM-ddTHH:mm:ss}\n", new UTF8Encoding(false));
-        done(path, LinuxTrash.Read(infoPath), null);
-      }
-    }
-  }
-
-  public abstract class JobCase {
-    internal TestFolder at;
-    readonly List<Jobs> used = new List<Jobs>();
-    protected string Target;
-
-    [SetUp] public void Before() {
-      at = new TestFolder("jobs");
-      Target = at.Folder("ziel");
-    }
-
-    [TearDown] public void After() {
-      foreach (var jobs in used) jobs.Dispose();
-      used.Clear();
-      Remove(at.Path);
-      at.Dispose();
-    }
-
-    protected static void Remove(string path) {
-      if (!Linux.Exists(path)) return;
-      var tree = Transfer.Collect(path, new Quiet());
-      for (var i = tree.Parts.Count - 1; i >= 0; i--) {
-        try { Linux.Delete(tree.FromOf(tree.Parts[i]), _ => true); } catch (Fail) { }
-      }
-    }
-
-    protected string At(params string[] names) => at.At(names);
-    protected void Put(string name, string text = null) {
-      // The tests are shared with Windows and separate folders with a backslash.
-      var p = name.StartsWith("/", StringComparison.Ordinal) ? name : At(name.Split('\\'));
-      Directory.CreateDirectory(Path.GetDirectoryName(p));
-      File.WriteAllText(p, text ?? name);
-    }
-    protected string Read(params string[] names) => File.ReadAllText(At(names));
-    protected string List(params string[] names) => string.Join(" ", Directory.GetFileSystemEntries(names.Length == 0 ? at.Path : At(names)).Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal));
-    protected bool Is(params string[] names) => Linux.Exists(At(names));
-    protected static bool IsLink(string path) => Linux.Look(path).IsLink;
-    /// <summary>A file with holes, which takes no time to make.</summary>
-    protected void PutLarge(string name, long size) {
-      using var file = new FileStream(At(name.Split('\\')), FileMode.CreateNew);
-      file.SetLength(size);
-    }
-    /// <summary>What Windows keeps in a stream is an extended attribute here.</summary>
-    static string Xattr(string name) => name.StartsWith("user.", StringComparison.Ordinal) ? name : "user." + name;
-    protected static void Attach(string path, string name, string text) => Assert.IsTrue(Linux.TryWriteXattr(path, Xattr(name), Encoding.UTF8.GetBytes(text)), "attached");
-    protected static string Attached(string path, string name) => Linux.ReadXattr(path, Xattr(name)) is { } b ? Encoding.UTF8.GetString(b) : null;
-
-    internal Jobs Make(JobTools tools = null) {
-      tools ??= new JobTools();
-      if (tools.Bin == LinuxTrash.Real) tools.Bin = new FakeBin(At("bin")) { Limit = 0 };
-      var jobs = new Jobs(tools);
-      used.Add(jobs);
-      return jobs;
-    }
-    internal Jobs MakeWithBin(long limit = 1000) => Make(new JobTools { Bin = new FakeBin(At("bin")) { Limit = limit } });
-    internal static void OtherDrive(string from, string to) => throw Fail.Of(Linux.NotSameDevice);
-
-    protected static Job End(Job job) {
-      Assert.IsNotNull(job);
-      Assert.IsTrue(job.Ending.Wait(30_000), "finished");
-      return job;
-    }
-    protected static Job Good(Job job) {
-      Assert.AreEqual(JobState.Done, End(job).State, job.Message);
-      Assert.IsEmpty(job.Problems);
-      return job;
-    }
-    protected static Job Bad(Job job, JobState state = JobState.Failed) {
-      Assert.AreEqual(state, End(job).State, job.Message);
-      Assert.IsNotEmpty(job.Message);
-      return job;
-    }
-    protected static string[] One(string path) => new[] { path };
-  }
-
-  public class JobsTests : JobCase {
-    [Test] public void Renames_never_over_something_else_and_undoes_it() {
-      Put("a.txt");
-      Put("b.txt");
-      at.Folder("ordner");
-      var jobs = Make();
-      StringAssert.Contains("gibt es hier schon", Bad(jobs.Rename(At("a.txt"), "b.txt")).Message);
-      Bad(jobs.Rename(At("ordner"), "b.txt"));
-      Bad(jobs.Rename(At("a.txt"), "ordner"));
-      Bad(jobs.Rename(At("fehlt"), "x"));
-      Assert.AreEqual(("a.txt", "b.txt", ""), (Read("a.txt"), Read("b.txt"), jobs.UndoLabel));
-      Assert.Throws<FileTrouble>(() => jobs.Rename(At("a.txt"), "a/b"));
-
-      var job = Good(jobs.Rename(At("a.txt"), "c.txt"));
-      Assert.AreEqual((At("c.txt"), at.Path, At("a.txt")), (job.Results.Single(), job.Folders.Single(), job.Moved.Single().From));
-      Good(jobs.Undo());
-      Assert.AreEqual("a.txt b.txt ordner ziel", List());
-      Assert.IsNull(jobs.Undo());
-    }
-
-    [Test] public void Protects_linux_system_and_user_folders() {
-      var bin = new FakeBin(At("bin")) { Limit = long.MaxValue, Broken = true };
-      var jobs = Make(new JobTools { Bin = bin, Move = (_, _) => Assert.Fail("must not get here"), Copy = (_, _, _) => Assert.Fail("must not get here") });
-      var home = Environment.GetEnvironmentVariable("HOME");
-      var kept = new[] { "/", "/usr", "/etc", "/boot", "/home", home, Path.Combine(home, ".config"), Path.Combine(home, ".ssh"), Path.Combine(home, ".gnupg") };
-      foreach (var path in kept) {
-        Bad(jobs.Trash(One(path)));
-        Bad(jobs.Rename(path, "x"));
-        Bad(jobs.Move(One(path), Target));
-      }
-      Assert.IsEmpty(bin.Asked);
-    }
-
-    [Test] public void Creates_folders_and_files_and_takes_back_only_empty_ones() {
-      var jobs = Make();
-      Assert.AreEqual(At("neu"), Good(jobs.NewFolder(at.Path, "neu")).Results.Single());
-      Good(jobs.NewTextFile(At("neu"), "a.txt"));
-      StringAssert.Contains("gibt es hier schon", Bad(jobs.NewFolder(at.Path, "neu")).Message);
-      Put(At("neu", "a.txt"), "content");
-      StringAssert.Contains("nicht mehr leer", Bad(jobs.Undo()).Message);
-      Good(jobs.NewFolder(at.Path, "leer"));
-      Good(jobs.NewTextFile(at.Path, "leer.txt"));
-      Good(jobs.Undo());
-      Good(jobs.Undo());
-      Assert.IsFalse(Is("leer"));
-      Assert.IsFalse(Is("leer.txt"));
-    }
-  }
-}
-#endif

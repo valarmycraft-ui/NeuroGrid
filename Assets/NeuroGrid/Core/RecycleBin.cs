@@ -391,10 +391,10 @@ namespace NeuroGrid.Core {
       }
     }
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-    internal static long CapacityFrom(bool isFixed, long total, uint? maxMB, bool off) => off ? 0 : total;
     public static Task<List<RecycledItem>> List(CancellationToken token = default) => LinuxTrash.List(token);
     internal static bool IsOdd(string name) => false;
     internal static RecycledItem Read(string info) => LinuxTrash.Read(info);
+    internal static List<RecycledItem> ListFolder(string folder, CancellationToken token = default) => LinuxTrash.ListFolder(folder, null, token);
 #endif
   }
 }
