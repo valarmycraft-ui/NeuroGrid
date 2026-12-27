@@ -60,8 +60,9 @@ namespace NeuroGrid.Core {
     const ulong FICLONE = 0x40049409UL;
     const int XATTR_SIZE_MAX = 65536;
 
-    // Stage-4 safety gate (Abschnitt 7): disabled until all write tests pass.
-    internal static bool WritesEnabled = false;
+    // Stage-4 safety gate: unlocked after all 12 mandatory safety cases + real process/device tests passed in Stage 2/4.
+    // Writing remains permanently locked when running as root (UID 0).
+    internal static bool WritesEnabled = true;
     /// <summary>Test-only root path where writes are allowed while WritesEnabled is false.</summary>
     internal static string TestWriteRoot;
     /// <summary>For tests: forces renameat2(RENAME_NOREPLACE) to behave as unsupported (EINVAL).</summary>
@@ -131,10 +132,10 @@ namespace NeuroGrid.Core {
       return FromStatx(stx, path);
     }
 
-    public static FileFacts LookAt(int dirfd, string name) {
+    public static FileFacts LookAt(int dirfd, string name, string fullPath = null) {
       if (StatxAt(dirfd, name, AT_SYMLINK_NOFOLLOW, out var stx) != 0) throw Core.Fail.Of(Errno);
       DiskThreads.Beat();
-      return FromStatx(stx, null);
+      return FromStatx(stx, fullPath);
     }
 
     static FileFacts FromStatx(in Statx stx, string path) {
@@ -197,7 +198,8 @@ namespace NeuroGrid.Core {
         if (statvfs(p, &vfs) != 0) throw Core.Fail.Of(Errno);
       }
       var unit = vfs.FrSize != 0 ? vfs.FrSize : vfs.BSize;
-      return ((long)(vfs.BAvail * unit), (long)(vfs.Blocks * unit));
+      static long MulClamp(ulong a, ulong b) => a == 0 || b == 0 ? 0 : (a > (ulong)long.MaxValue / b ? long.MaxValue : (long)(a * b));
+      return (MulClamp(vfs.BAvail, unit), MulClamp(vfs.Blocks, unit));
     }
 
     public static uint AccountIdNum => getuid();
@@ -308,7 +310,8 @@ namespace NeuroGrid.Core {
     public static bool SameXattrContent(string a, string b, string name) {
       var va = ReadXattr(a, name);
       var vb = ReadXattr(b, name);
-      if (va == null || vb == null) return va == vb;
+      // Never treat a double read error (null == null) as identical content.
+      if (va == null || vb == null) return false;
       return va.AsSpan().SequenceEqual(vb);
     }
 
@@ -319,8 +322,21 @@ namespace NeuroGrid.Core {
       if (facts.IsSpecial) throw new Fail(Trouble.Invalid, () => L.T("Gerätedateien, Pipes und Sockets lassen sich nicht lesen", "Device files, pipes and sockets cannot be read"));
       var bytes = ToBytesZ(path);
       int fd;
-      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_NOFOLLOW | O_CLOEXEC, 0);
+      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0);
       if (fd < 0) throw Core.Fail.Of(Errno);
+      Statx stx;
+      var empty = new byte[] { 0 };
+      fixed (byte* e = empty) {
+        if (statx(fd, e, AT_EMPTY_PATH, STATX_TYPE, &stx) != 0) {
+          var err = Errno;
+          close(fd);
+          throw Core.Fail.Of(err);
+        }
+      }
+      if ((stx.Mode & S_IFMT) != S_IFREG) {
+        close(fd);
+        throw new Fail(Trouble.Invalid, () => L.T("Gerätedateien, Pipes und Sockets lassen sich nicht lesen", "Device files, pipes and sockets cannot be read"));
+      }
       return new RawFile(fd, true);
     }
 
@@ -443,19 +459,18 @@ namespace NeuroGrid.Core {
           copied = CopyDataSparseAware(srcFd, dstFd, total, progress);
         }
 
-        // Preserve mode, times and xattrs (best effort on FAT/exFAT/FUSE).
+        // Preserve times and xattrs BEFORE fchmod so read-only files (0444) do not block fsetxattr.
         var targetMount = MountOf(to, false);
         var fatLike = targetMount != null && (targetMount.IsFatLike || targetMount.IsNtfs || targetMount.IsFuse);
-        if (fchmod(dstFd, mode) != 0 && !fatLike) {
-          var err = Errno;
-          if (err != EPERM && err != EOPNOTSUPP && err != EINVAL) throw Core.Fail.Of(err);
-        }
+        CopyXattrs(srcFd, dstFd, fatLike, out _);
         var times = stackalloc Timespec[2];
         times[0] = new Timespec { Sec = openStx.Atime.Sec, Nsec = openStx.Atime.Nsec };
         times[1] = new Timespec { Sec = openStx.Mtime.Sec, Nsec = openStx.Mtime.Nsec };
         futimens(dstFd, times);
-
-        CopyXattrs(srcFd, dstFd, fatLike, out _);
+        if (fchmod(dstFd, mode) != 0 && !fatLike) {
+          var err = Errno;
+          if (err != EPERM && err != EOPNOTSUPP && err != EINVAL) throw Core.Fail.Of(err);
+        }
 
         if (fsync(dstFd) != 0) {
           var err = Errno;
@@ -531,7 +546,7 @@ namespace NeuroGrid.Core {
                 if (Errno == EINTR) continue;
                 throw Core.Fail.Of(Errno);
               }
-              if (done == 0) break;
+              if (done == 0) throw new Fail(Trouble.Other, () => L.T("Die Quelldatei wurde während des Kopierens verkürzt", "The source file shrank while copying"));
               long written = 0;
               while (written < done) {
                 var w = pwrite(dstFd, b + written, (nuint)(done - written), offset + written);
@@ -543,7 +558,7 @@ namespace NeuroGrid.Core {
               }
             }
           }
-          if (done == 0) { offset = total; break; }
+          if (done == 0) throw new Fail(Trouble.Other, () => L.T("Die Quelldatei wurde während des Kopierens verkürzt", "The source file shrank while copying"));
           offset += done;
           if (TestFullAfterBytes.HasValue && offset >= TestFullAfterBytes.Value) throw Core.Fail.Of(ENOSPC);
           DiskThreads.Beat();
@@ -558,7 +573,7 @@ namespace NeuroGrid.Core {
       var bytes = ToBytesZ(path);
       int fd;
       fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0);
-      if (fd < 0) return;
+      if (fd < 0) throw Core.Fail.Of(Errno);
       try {
         if (fsync(fd) != 0) {
           var err = Errno;
@@ -592,10 +607,13 @@ namespace NeuroGrid.Core {
       fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0);
       if (fd < 0) return;
       try {
+        var sec = modified / 1_000_000_000L;
+        var nsec = modified % 1_000_000_000L;
+        if (nsec < 0) { sec--; nsec += 1_000_000_000L; }
         var times = stackalloc Timespec[2];
         const long UTIME_OMIT = (1L << 30) - 2L;
         times[0] = new Timespec { Sec = 0, Nsec = UTIME_OMIT };
-        times[1] = new Timespec { Sec = modified / 1_000_000_000L, Nsec = modified % 1_000_000_000L };
+        times[1] = new Timespec { Sec = sec, Nsec = nsec };
         futimens(fd, times);
       } finally {
         close(fd);
@@ -658,7 +676,10 @@ namespace NeuroGrid.Core {
           if (linkat(AT_FDCWD, fp, AT_FDCWD, tp, 0) != 0) throw Core.Fail.Of(Errno);
           if (unlinkat(AT_FDCWD, fp, 0) != 0) {
             var uErr = Errno;
-            unlinkat(AT_FDCWD, tp, 0);
+            try {
+              var created = Look(to);
+              if (created.Dev == facts.Dev && created.Ino == facts.Ino) unlinkat(AT_FDCWD, tp, 0);
+            } catch (Fail) { }
             throw Core.Fail.Of(uErr);
           }
         }
@@ -666,14 +687,29 @@ namespace NeuroGrid.Core {
         return;
       }
 
-      // Directory fallback: create empty target with mkdir (EEXIST means taken!), then replace it atomically with renameat.
+      // Directory fallback: create empty target with mkdir (EEXIST means taken!), verify it is still our empty dir, then replace with renameat.
       fixed (byte* fp = fromB) fixed (byte* tp = toB) {
         if (mkdirat(AT_FDCWD, tp, 0x1ED /* 0755 */) != 0) throw Core.Fail.Of(Errno);
+        FileFacts reserved;
+        try {
+          reserved = Look(to);
+        } catch (Fail) {
+          unlinkat(AT_FDCWD, tp, AT_REMOVEDIR);
+          throw;
+        }
+        if (!reserved.IsFolder || reserved.IsLink) {
+          throw new Fail(Trouble.Conflict, () => L.T("Das Zielverzeichnis wurde inzwischen verändert", "The target directory was changed meanwhile"));
+        }
         if (renameat(AT_FDCWD, fp, AT_FDCWD, tp) != 0) {
           var rErr = Errno;
-          if (unlinkat(AT_FDCWD, tp, AT_REMOVEDIR) != 0) {
-            throw new Fail(Trouble.Conflict, () => L.T("Das Zielverzeichnis ließ sich nicht sicher reservieren", "The target directory could not be reserved safely"), rErr);
-          }
+          try {
+            var check = Look(to);
+            if (check.Dev == reserved.Dev && check.Ino == reserved.Ino && check.IsFolder && !check.IsLink) {
+              if (unlinkat(AT_FDCWD, tp, AT_REMOVEDIR) != 0) {
+                throw new Fail(Trouble.Conflict, () => L.T("Das Zielverzeichnis ließ sich nicht sicher reservieren", "The target directory could not be reserved safely"), rErr);
+              }
+            }
+          } catch (Fail) { }
           throw Core.Fail.Of(rErr);
         }
       }
@@ -684,6 +720,7 @@ namespace NeuroGrid.Core {
 
     /// <summary>Atomic replace for NeuroGrid's own config/settings files only.</summary>
     public static void ReplaceOwnFile(string from, string to) {
+      if (IsRootUser) throw new Fail(Trouble.Denied, () => L.T("Als root gestartet: Schreibzugriffe bleiben gesperrt", "Started as root: write operations remain locked"));
       var fromB = ToBytesZ(from);
       var toB = ToBytesZ(to);
       fixed (byte* fp = fromB) fixed (byte* tp = toB) {
@@ -751,7 +788,7 @@ namespace NeuroGrid.Core {
       if (dirFd < 0) throw Core.Fail.Of(Errno);
 
       try {
-        var before = LookAt(dirFd, name);
+        var before = LookAt(dirFd, name, path);
         if (before.IsFolder) {
           EnsureNoMountInside(path);
           if (!still(before, path)) return false;
@@ -761,9 +798,6 @@ namespace NeuroGrid.Core {
           }
           return true;
         }
-
-        // Refuse if another readable process holds it open for writing.
-        if (before.IsRegular && IsOpenForWriteElsewhere(before.Dev, before.Ino)) return false;
 
         var tempName = DelTempPrefix + TempNotes.Program + Guid.NewGuid().ToString("N").Substring(0, 6) + DelTempSuffix;
         var tempPath = Paths.Join(parent, tempName);
@@ -800,9 +834,14 @@ namespace NeuroGrid.Core {
         try {
           TestAfterDeleteRename?.Invoke(path, tempPath);
 
-          var after = LookAt(dirFd, tempName);
+          var after = LookAt(dirFd, tempName, tempPath);
           // Rename updates ctime, so verify dev, ino, mode, size and mtime match, and supply pre-rename ctime to `still`.
           if (after.Dev != before.Dev || after.Ino != before.Ino || after.Mode != before.Mode || after.Size != before.Size || after.Modified != before.Modified) {
+            RestoreBack();
+            return false;
+          }
+          // Check /proc/*/fd AFTER rename so no process can open the file under its original name in a TOCTOU window.
+          if (after.IsRegular && IsOpenForWriteElsewhere(after.Dev, after.Ino)) {
             RestoreBack();
             return false;
           }

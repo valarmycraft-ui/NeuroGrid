@@ -78,7 +78,7 @@ namespace NeuroGrid.Core {
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr CreateMutexW(IntPtr security, int own, string name);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr OpenMutexW(uint access, int inherit, string name);
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-    static string EscapeLine(string text) => text.Replace("\\", "\\\\").Replace("\n", "\\n").Replace("\r", "\\r");
+    static string EscapeLine(string text) => text.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\n", "\\n").Replace("\r", "\\r");
 
     static string UnescapeLine(string line) {
       if (line.IndexOf('\\') < 0) return line;
@@ -86,7 +86,7 @@ namespace NeuroGrid.Core {
       for (var i = 0; i < line.Length; i++) {
         if (line[i] == '\\' && i + 1 < line.Length) {
           var next = line[++i];
-          sb.Append(next == 'n' ? '\n' : next == 'r' ? '\r' : next);
+          sb.Append(next == 't' ? '\t' : next == 'n' ? '\n' : next == 'r' ? '\r' : next);
         } else {
           sb.Append(line[i]);
         }
@@ -157,7 +157,9 @@ namespace NeuroGrid.Core {
           Directory.CreateDirectory(home);
           var path = Path.Combine(home, DelStart + Program + "-" + NewId(6) + End);
           delLockFd = TryAcquireLock(path);
+          if (delLockFd < 0) return;
           delFile = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
+          Linux.FlushDir(home);
         }
         var lines = new List<string>(pendingDeletes.Count);
         foreach (var (from, temp) in pendingDeletes) lines.Add(EscapeLine(from) + "\t" + EscapeLine(temp));
@@ -216,7 +218,9 @@ namespace NeuroGrid.Core {
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
           var notePath = Path.Combine(home, Start + Program + "-" + NewId(8) + End);
           lockFd = TryAcquireLock(notePath);
+          if (lockFd < 0) return;
           file = new FileStream(notePath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
+          Linux.FlushDir(home);
 #endif
         }
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
@@ -316,24 +320,36 @@ namespace NeuroGrid.Core {
     internal static void RecoverPendingDeletes(string home) {
       if (string.IsNullOrEmpty(home) || !Directory.Exists(home)) return;
       foreach (var path in Directory.GetFiles(home, DelStart + "*" + End)) {
+        var fd = TryAcquireLock(path);
+        if (fd < 0) continue;
         try {
-          if (IsLockedByOther(path)) continue;
           var lines = File.ReadAllText(path, Encoding.UTF8).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
           var allDone = true;
           foreach (var line in lines) {
             var tab = line.IndexOf('\t');
-            if (tab < 0) continue;
+            if (tab < 0) { allDone = false; continue; }
             var from = UnescapeLine(line.Substring(0, tab));
             var temp = UnescapeLine(line.Substring(tab + 1));
             try {
-              if (!Linux.Exists(temp)) continue;
+              if (!Linux.Exists(temp)) {
+                // Keep the recovery entry if the volume holding `temp` is currently unmounted or unreachable.
+                var root = Paths.RootOf(temp);
+                if (!Linux.IsMountPoint(root, true)) allDone = false;
+                continue;
+              }
               Linux.Move(temp, from);
             } catch (Fail) {
               allDone = false;
             }
           }
-          if (allDone) Delete(path);
+          if (allDone) {
+            Delete(path);
+            Linux.FlushDir(home);
+          }
         } catch { }
+        finally {
+          Linux.close(fd);
+        }
       }
     }
 #endif

@@ -124,15 +124,32 @@ namespace NeuroGrid.Core {
     static HashSet<string> BuildProtected() {
       var set = new HashSet<string>(StringComparer.Ordinal) {
         "/", "/usr", "/etc", "/boot", "/efi", "/dev", "/proc", "/sys", "/run", "/var", "/opt", "/root", "/home",
+        "/bin", "/sbin", "/lib", "/lib64", "/srv",
       };
+      void AddWithReal(string raw) {
+        if (string.IsNullOrEmpty(raw) || raw[0] != '/') return;
+        try {
+          var norm = Paths.Normalize(raw);
+          set.Add(norm);
+          var real = Linux.RealPath(norm);
+          if (!string.IsNullOrEmpty(real)) set.Add(real);
+        } catch (FileTrouble) { }
+      }
       var home = Environment.GetEnvironmentVariable("HOME") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
       if (!string.IsNullOrEmpty(home)) {
         home = home.TrimEnd('/');
         if (home.Length > 0) {
-          set.Add(home);
-          foreach (var sub in new[] { ".config", ".local", ".ssh", ".gnupg" }) set.Add(home + "/" + sub);
+          AddWithReal(home);
+          foreach (var sub in new[] { ".config", ".local", ".local/share", ".local/share/Trash", ".ssh", ".gnupg" }) AddWithReal(home + "/" + sub);
+          var xdgCfg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+          var xdgData = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+          if (!string.IsNullOrEmpty(xdgCfg)) AddWithReal(xdgCfg);
+          if (!string.IsNullOrEmpty(xdgData)) {
+            AddWithReal(xdgData);
+            AddWithReal(xdgData.TrimEnd('/') + "/Trash");
+          }
           // XDG user dirs (Desktop, Documents, Downloads, etc.)
-          var userDirsFile = Path.Combine(home, ".config", "user-dirs.dirs");
+          var userDirsFile = Path.Combine(string.IsNullOrEmpty(xdgCfg) ? Path.Combine(home, ".config") : xdgCfg, "user-dirs.dirs");
           try {
             if (File.Exists(userDirsFile)) {
               foreach (var raw in File.ReadAllLines(userDirsFile)) {
@@ -141,7 +158,7 @@ namespace NeuroGrid.Core {
                 var eq = line.IndexOf('=');
                 if (eq < 0) continue;
                 var val = line.Substring(eq + 1).Trim().Trim('"').Replace("$HOME", home);
-                if (val.StartsWith("/", StringComparison.Ordinal)) set.Add(val.TrimEnd('/'));
+                if (val.StartsWith("/", StringComparison.Ordinal)) AddWithReal(val);
               }
             }
           } catch { }
@@ -159,7 +176,7 @@ namespace NeuroGrid.Core {
     }
 
     static bool IsSystemWriteBlocked(string path) {
-      foreach (var sys in new[] { "/usr", "/etc", "/boot", "/efi", "/dev", "/proc", "/sys", "/var", "/opt", "/root" }) {
+      foreach (var sys in new[] { "/usr", "/etc", "/boot", "/efi", "/dev", "/proc", "/sys", "/var", "/opt", "/root", "/bin", "/sbin", "/lib", "/lib64", "/srv" }) {
         if (IsIn(path, sys)) return true;
       }
       return false;
@@ -168,7 +185,7 @@ namespace NeuroGrid.Core {
     static void CheckTouchable(string path) {
       Linux.EnsureWriteAllowed(path);
       if (Paths.IsRoot(path)) throw new Fail(Trouble.Invalid, () => L.T("Einhängepunkte lassen sich so nicht verändern", "mount points cannot be changed like this"));
-      if (IsProtected(path)) throw new Fail(Trouble.Denied, () => L.T("Dieser System- oder Benutzerordner ist geschützt", "This system or user folder is protected"));
+      if (IsProtected(path) || IsSystemWriteBlocked(path)) throw new Fail(Trouble.Denied, () => L.T("Dieser System- oder Benutzerordner ist geschützt", "This system or user folder is protected"));
       if (Linux.HasMountInside(path, true)) throw new Fail(Trouble.Denied, () => L.T("Darin ist ein anderer Datenträger eingehängt. Dieser Ordner darf nicht verschoben, umbenannt oder gelöscht werden", "Another drive is mounted inside this folder. It cannot be moved, renamed, or deleted"));
     }
 

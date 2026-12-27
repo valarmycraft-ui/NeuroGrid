@@ -669,15 +669,16 @@ namespace NeuroGrid.Core {
     static bool IsCopy(string from, string to, IFlow flow) => SameContent(from, to, flow) && SameAttached(from, to, flow);
 
     static bool IsStillCopy(string path, string copy, FileFacts before, IFlow flow) {
-      if (!IsCopy(path, copy, flow) || !SameStreams(path, copy)) return false;
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      if (!IsCopy(path, copy, flow) || !SameStreams(path, copy)) return false;
       var now = Win32.Look(path);
       return now.Modified == before.Modified && now.Changed == before.Changed;
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var ctimeBefore = Linux.Look(path).Changed;
+      if (!IsCopy(path, copy, flow) || !SameStreams(path, copy)) return false;
       var now = Linux.Look(path);
-      // Note: `before.Changed` is pre-rename ctime when called from Delete's `still` callback;
-      // comparing `now.Modified == before.Modified` and `now.Size == before.Size` verifies content wasn't modified after copy.
-      return now.Modified == before.Modified && now.Size == before.Size && now.Dev == before.Dev && now.Ino == before.Ino;
+      // Compare current ctime against ctime captured right before reading (which already reflects Delete's rename).
+      return now.Modified == before.Modified && now.Changed == ctimeBefore && now.Size == before.Size && now.Dev == before.Dev && now.Ino == before.Ino;
 #endif
     }
 
@@ -717,7 +718,7 @@ namespace NeuroGrid.Core {
             // IMPORTANT: checkPath is the pending-delete temp name (NOT old `path`), so reading it never gets ENOENT!
             Linux.Patiently(() => gone = Linux.Delete(path, (facts, checkPath) => part.Id.Fits(facts.Id) && (part.Kind == PartKind.File
               ? facts.IsFile(part.Size, part.Modified) && (tree.IsUntouched(part, facts) || IsStillCopy(checkPath, tree.ToOf(part), facts, new Quiet(flow)))
-              : facts.IsLink == (part.Kind == PartKind.Link) && facts.IsFolder == part.ForFolder)), left < 5);
+              : facts.IsLink == (part.Kind == PartKind.Link) && facts.IsFolder == part.ForFolder && (part.Kind != PartKind.Link || part.From.Same(Linux.ReadLink(checkPath))))), left < 5);
 #endif
           }
           if (gone) continue;

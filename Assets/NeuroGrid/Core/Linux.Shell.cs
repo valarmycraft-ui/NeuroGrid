@@ -114,6 +114,13 @@ namespace NeuroGrid.Core {
     public static bool IsRiskyFile(string path) {
       try {
         var facts = Look(path);
+        if (facts.IsLink) {
+          try {
+            facts = LookThrough(path);
+          } catch (Fail) {
+            return false;
+          }
+        }
         if (facts.IsFolder || !facts.IsRegular) return false;
         var mount = MountOf(path, false);
         var fakeExec = mount != null && (mount.IsFatLike || mount.IsNtfs);
@@ -257,13 +264,13 @@ namespace NeuroGrid.Core {
       var h = BitConverter.ToInt32(bmp, 22);
       var bpp = BitConverter.ToUInt16(bmp, 28);
       var compression = BitConverter.ToInt32(bmp, 30);
-      if (w < 1 || w > 8192 || Math.Abs(h) < 1 || Math.Abs(h) > 8192 || (bpp != 24 && bpp != 32) || (compression != 0 && compression != 3)) return null;
+      if (offset < 54 || w < 1 || w > 8192 || h == int.MinValue || Math.Abs(h) < 1 || Math.Abs(h) > 8192 || (bpp != 24 && bpp != 32) || (compression != 0 && compression != 3)) return null;
       var topDown = h < 0;
       height = Math.Abs(h);
       width = w;
       var bytesPerPixel = bpp / 8;
       var stride = ((w * bytesPerPixel + 3) / 4) * 4;
-      if (offset + stride * height > bmp.Length) return null;
+      if ((long)offset + (long)stride * height > bmp.Length) return null;
       var rgba = new byte[width * height * 4];
       for (var y = 0; y < height; y++) {
         var srcY = topDown ? y : (height - 1 - y);

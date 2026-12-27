@@ -28,7 +28,8 @@ namespace NeuroGrid.Core {
         if (trash == null) return 0;
         try {
           // On Linux there is no fixed % cap like Windows BitBucket; report free space on that mount.
-          var free = Linux.Space(trash).Free;
+          var probe = Linux.Exists(trash) ? trash : (Paths.Parent(trash) ?? "/");
+          var free = Linux.Space(probe).Free;
           return free > 0 ? free : long.MaxValue / 2;
         } catch (Fail) {
           return 0;
@@ -145,14 +146,15 @@ namespace NeuroGrid.Core {
     static bool EnsureTrashLayout(string trashDir) {
       try {
         Linux.EnsureWriteAllowed(trashDir);
+        var uid = Linux.AccountIdNum;
         if (!Linux.Exists(trashDir)) Linux.CreateFolder(trashDir, 0x1C0 /* 0700 */);
         var st = Linux.Look(trashDir);
-        if (!st.IsFolder || st.IsLink) return false;
+        if (!st.IsFolder || st.IsLink || st.Uid != uid) return false;
         foreach (var sub in new[] { "files", "info" }) {
           var p = Paths.Join(trashDir, sub);
           if (!Linux.Exists(p)) Linux.CreateFolder(p, 0x1C0 /* 0700 */);
           var subSt = Linux.Look(p);
-          if (!subSt.IsFolder || subSt.IsLink) return false;
+          if (!subSt.IsFolder || subSt.IsLink || subSt.Uid != uid) return false;
         }
         return true;
       } catch (Fail) {
@@ -192,11 +194,16 @@ namespace NeuroGrid.Core {
           continue;
         }
 
-        using (infoFile) {
-          infoFile.Write(content, 0, content.Length);
+        try {
+          using (infoFile) {
+            infoFile.Write(content, 0, content.Length);
+          }
+          Linux.Flush(infoPath);
+          Linux.FlushDir(infoDir);
+        } catch {
+          TryUnlinkInfo(infoPath);
+          throw;
         }
-        Linux.Flush(infoPath);
-        Linux.FlushDir(infoDir);
 
         // Step 2: Move item into files/ with RENAME_NOREPLACE (never overwrite, never copy!).
         try {
@@ -247,15 +254,21 @@ namespace NeuroGrid.Core {
       return sb.ToString();
     }
 
+    static bool IsHex(char c) => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+
     internal static string DecodeTrashPath(string encoded) {
       var bytes = new List<byte>(encoded.Length);
       for (var i = 0; i < encoded.Length; i++) {
-        if (encoded[i] == '%' && i + 2 < encoded.Length &&
-            byte.TryParse(encoded.Substring(i + 1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var b)) {
-          bytes.Add(b);
+        if (encoded[i] == '%' && i + 2 < encoded.Length && IsHex(encoded[i + 1]) && IsHex(encoded[i + 2])) {
+          bytes.Add(byte.Parse(encoded.Substring(i + 1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
           i += 2;
-        } else {
+        } else if (encoded[i] < 0x80) {
           bytes.Add((byte)encoded[i]);
+        } else {
+          // Preserve unescaped UTF-8 characters written by other file managers without 8-bit truncation.
+          var len = char.IsHighSurrogate(encoded[i]) && i + 1 < encoded.Length && char.IsLowSurrogate(encoded[i + 1]) ? 2 : 1;
+          bytes.AddRange(Encoding.UTF8.GetBytes(encoded.Substring(i, len)));
+          i += len - 1;
         }
       }
       return Linux.FromBytes(bytes.ToArray(), out _);
@@ -275,7 +288,15 @@ namespace NeuroGrid.Core {
         var uid = Linux.AccountIdNum.ToString(CultureInfo.InvariantCulture);
         foreach (var mount in Linux.ReadMounts(false)) {
           if (mount.IsPseudo || mount.MountPoint == "/") continue;
-          CollectFrom(Paths.Join(Paths.Join(mount.MountPoint, ".Trash"), uid), mount.MountPoint);
+          var shared = Paths.Join(mount.MountPoint, ".Trash");
+          try {
+            if (Linux.Exists(shared)) {
+              var st = Linux.Look(shared);
+              if (st.IsFolder && !st.IsLink && (st.Mode & Linux.S_ISVTX) != 0) {
+                CollectFrom(Paths.Join(shared, uid), mount.MountPoint);
+              }
+            }
+          } catch (Fail) { }
           CollectFrom(Paths.Join(mount.MountPoint, ".Trash-" + uid), mount.MountPoint);
         }
       }
@@ -346,6 +367,7 @@ namespace NeuroGrid.Core {
       foreach (var raw in content.Split('\n')) {
         var line = raw.TrimEnd('\r').TrimStart('\uFEFF');
         if (line == "[Trash Info]") { inSection = true; continue; }
+        if (line.StartsWith("[", StringComparison.Ordinal)) { inSection = false; continue; }
         if (!inSection) continue;
         if (line.StartsWith("Path=", StringComparison.Ordinal)) path = DecodeTrashPath(line.Substring(5));
         else if (line.StartsWith("DeletionDate=", StringComparison.Ordinal)) {
@@ -357,7 +379,9 @@ namespace NeuroGrid.Core {
       if (string.IsNullOrEmpty(path)) return null;
       if (!path.StartsWith("/", StringComparison.Ordinal)) {
         if (string.IsNullOrEmpty(relBase)) return null;
+        foreach (var seg in path.Split('/')) if (seg == "..") return null;
         path = Paths.Join(relBase, path);
+        if (!Paths.IsInside(path, relBase)) return null;
       }
       try {
         path = Paths.Normalize(path);
@@ -369,6 +393,9 @@ namespace NeuroGrid.Core {
 
     internal static bool IsInsideTrash(string path) {
       if (string.IsNullOrEmpty(path)) return false;
+      if (!string.IsNullOrEmpty(TestHomeTrash) && Linux.IsSameOrInside(path, TestHomeTrash)) return true;
+      var homeTrash = HomeTrashDir;
+      if (!string.IsNullOrEmpty(homeTrash) && Linux.IsSameOrInside(path, Paths.Join(homeTrash, "files"))) return true;
       return path.Contains("/.local/share/Trash/files/") || path.Contains("/.Trash-") || path.Contains("/.Trash/");
     }
   }

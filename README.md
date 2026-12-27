@@ -94,3 +94,58 @@ Unity **6000.7.1f1**, Built-in Render Pipeline, OpenXR. Unity darf das Projekt d
 `App/Simulation.cs` spielt das Programm ohne Brille nach Skript (`NEUROGRID_SCRIPT`), mit eigenem Datenordner (`NEUROGRID_DATA`).
 
 Für die Bedienung maßgeblich sind [Bedienkonzept](docs/SPATIAL_INTERACTION_SPEC.md), [Produktkonzept](docs/CONCEPT.md), [Gestaltung](docs/DESIGN_GUIDELINES.md), [VR-Komfort](docs/VR_COMFORT.md) und [Dateisicherheit](docs/FILE_SAFETY.md). AGENTS.md, ROADMAP.md, DEVELOPMENT_STATUS.md und die übrigen Dateien in `docs/` beschreiben den früheren Entwicklungsweg bis Phase 1B.
+
+## Linux (AppImage, ohne VR)
+
+NeuroGrid läuft nativ auf Linux (x86_64, Wayland oder X11) am Bildschirm mit Maus und Tastatur. VR (OpenXR) ist unter Linux nicht enthalten.
+
+### Starten
+
+```bash
+chmod +x Release/NeuroGrid-x86_64.AppImage
+./Release/NeuroGrid-x86_64.AppImage
+```
+
+Ohne FUSE (oder falls das Einhängen blockiert ist):
+
+```bash
+./Release/NeuroGrid-x86_64.AppImage --appimage-extract-and-run
+```
+
+Optional lässt sich ein Startordner übergeben (relative Pfade beziehen sich auf das aktuelle Verzeichnis `$OWD`):
+
+```bash
+./Release/NeuroGrid-x86_64.AppImage ~/Bilder
+```
+
+Weitere Optionen: `-force-glcore` (OpenGL Core 4.5 als Rückfall statt Vulkan), `SDL_VIDEODRIVER=wayland` (falls XWayland auf NVIDIA/KDE hängt). Unter Wayland mit NVIDIA setzt `AppRun` automatisch `__NV_DISABLE_EXPLICIT_SYNC=1`, um den bekannten Explicit-Sync-Fehler zu umgehen.
+
+### Sicherheit und Speicherorte unter Linux
+
+- Überschreiben wird nie: Verschieben/Umbenennen nutzt `renameat2(..., RENAME_NOREPLACE)`, neue Dateien `O_CREAT | O_EXCL | O_NOFOLLOW`.
+- Gelöscht wird ausschließlich in den freedesktop-Papierkorb (`$XDG_DATA_HOME/Trash`, sonst `.Trash/$uid` mit Sticky-Bit oder `.Trash-$uid` am Einhängepunkt). Wo kein Papierkorb existiert oder ein anderes Gerät beteiligt wäre, bleibt die Datei liegen.
+- Endgültig entfernt werden nur eigene Zwischendateien und nach einem Cross-Device-Move (auch zwischen Btrfs-Teilvolumes) die geprüften Originale (Umbenennen → Prüfen → `/proc/*/fd`-Schreibcheck → `unlinkat`, mit Crash-Recovery beim nächsten Start).
+- Systemordner (`/`, `/usr`, `/etc`, `/boot`, `/dev`, `/proc`, `/sys`, `/run`, `/var`, `/opt`, `/root`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/srv`, `/home`), Home, `~/.config`, `~/.local`, `~/.ssh`, `~/.gnupg`, Benutzerordner und Einhängepunkte sind geschützt. Bei Start als `root` (UID 0) bleiben Schreibzugriffe dauerhaft gesperrt.
+- Einstellungen liegen in `$XDG_CONFIG_HOME/NeuroGrid` (Standard: `~/.config/NeuroGrid`) bzw. in `$NEUROGRID_DATA`. Keine Verbindung ins Internet.
+
+### Vorschauen und externe Programme
+
+PNG und JPG werden direkt dekodiert. Für weitere Bildformate, PDF, Ton und Film nutzt NeuroGrid installierte Systemprogramme ohne Shell und ohne Netzzugriff (`-protocol_whitelist file,pipe`):
+
+- `ffmpeg` und `ffprobe` (Bilder, Ton, Film)
+- `pdftoppm` aus `poppler` (erste Seite von PDF-Dokumenten)
+- `xdg-open` (Öffnen im Standardprogramm)
+
+Diese Programme werden nicht ins AppImage gepackt. Fehlen sie, erscheint ein Hinweis.
+
+### Selbst bauen und packen
+
+Benötigt Unity **6000.7.1f1** (`LinuxStandaloneSupport`):
+
+```bash
+./tools/build.sh
+./tools/test.sh
+./tools/pack.sh
+```
+
+Stand, Testzahlen und bekannte Einschränkungen stehen in [docs/LINUX_STAND.md](docs/LINUX_STAND.md).
