@@ -165,6 +165,37 @@ namespace NeuroGrid.Tests {
       }
     }
 
+    [Test] public void Notes_still_know_the_drive_when_it_went_during_the_work() {
+      var folder = at.Folder("nas", "x");
+      Mount(At("nas"));
+      var home = at.Folder("daten");
+      using (var temps = new TempNotes(home)) {
+        File.WriteAllText(temps.New(folder), "halb");
+        Unmount("nas");
+        // Both write the note again, now that the drive is gone.
+        temps.Settled(temps.New(at.Path));
+        temps.Close();
+      }
+      Assert.IsEmpty(TempNotes.Find(home));
+      Assert.AreEqual(1, Directory.GetFiles(home).Length, "still to do");
+      MountAgain("nas");
+      Assert.AreEqual(folder, Paths.Parent(TempNotes.Find(home).Single().Path));
+    }
+
+    [Test] public void What_was_changed_under_its_other_name_stays() {
+      at.Folder("q");
+      foreach (var name in new[] { "a", "b", "c" }) Put("q\\" + name, "alt");
+      Linux.TestAfterDeleteRename = (from, temp) => {
+        if (from != At("q", "b")) return;
+        // Same size, and the old time again.
+        var time = File.GetLastWriteTimeUtc(temp);
+        TestFolder.Run("sh", $"-c \"touch -r '{temp}' '{At("zeit")}'; printf neu > '{temp}'; touch -r '{At("zeit")}' '{temp}'\"");
+        Assert.AreEqual(time, File.GetLastWriteTimeUtc(temp));
+      };
+      Bad(Far(At("daten")).Move(One(At("q")), Target), JobState.Partly);
+      Assert.AreEqual(("b", "neu", "a b c", "alt"), (List("q"), Read("q", "b"), List("ziel", "q"), Read("ziel", "q", "b")));
+    }
+
     [Test] public void Nothing_loses_its_name_without_a_note() {
       Put("datei");
       Put("a.txt");

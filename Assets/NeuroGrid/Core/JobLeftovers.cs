@@ -42,6 +42,8 @@ namespace NeuroGrid.Core {
     HashSet<string> written = new HashSet<string>();
     FileStream file;
 #if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>What was mounted at the folders in `written` when each of them was new there. Asked later, the drive could be gone.</summary>
+    Dictionary<string, string> places = new Dictionary<string, string>();
     /// <summary>Holds the lock on `file`. Each of several notes in one program has its own.</summary>
     int lockFd = -1;
 #endif
@@ -155,26 +157,31 @@ namespace NeuroGrid.Core {
     internal static void RecordPendingDeletes(List<(string From, string Temp)> all, bool certain) {
       var home = notesHome;
       if (string.IsNullOrEmpty(home)) return;
-      lock (gate) {
-        try {
-          // Empty lines do not count. With one in front, whatever half a line an error has left there ends.
-          var text = new StringBuilder("\n");
-          var mounts = new Dictionary<string, string>();
-          foreach (var (from, temp) in all) {
-            var folder = Paths.Parent(temp) ?? "/";
-            if (!mounts.TryGetValue(folder, out var mount)) mounts[folder] = mount = Linux.MountOver(folder).MountPoint;
-            text.Append(EscapeLine(from)).Append('\t').Append(EscapeLine(temp)).Append('\t').Append(EscapeLine(mount)).Append('\n');
-          }
-          if (delFd < 0) OpenDeletes(home);
-          var bytes = Encoding.UTF8.GetBytes(text.ToString());
-          Linux.WriteAt(delFd, bytes, delLength, certain);
-          delLength += bytes.Length;
-          foreach (var one in all) pendingDeletes.Add(one);
-        } catch (Exception error) {
-          CloseDeletes();
-          if (!certain) return;
-          throw new Fail(error is Fail fail ? fail.Kind : Trouble.Other, () => L.T("NeuroGrid kann sich gerade nicht notieren, was es löscht, etwa weil der Platz in deinem Benutzerordner nicht reicht. Es bleibt da", "NeuroGrid cannot note at the moment what it deletes, perhaps because there is not enough space in your home folder. It stays"));
+      try {
+        // Empty lines do not count. With one in front, whatever half a line an error has left there ends.
+        var text = new StringBuilder("\n");
+        var mounts = new Dictionary<string, string>();
+        // Not with the lock: a drive that does not answer must not hold up everything on the others.
+        foreach (var (from, temp) in all) {
+          var folder = Paths.Parent(temp) ?? "/";
+          if (!mounts.TryGetValue(folder, out var mount)) mounts[folder] = mount = Linux.MountOver(folder).MountPoint;
+          text.Append(EscapeLine(from)).Append('\t').Append(EscapeLine(temp)).Append('\t').Append(EscapeLine(mount)).Append('\n');
         }
+        var bytes = Encoding.UTF8.GetBytes(text.ToString());
+        lock (gate) {
+          try {
+            if (delFd < 0) OpenDeletes(home);
+            Linux.WriteAt(delFd, bytes, delLength, certain);
+            delLength += bytes.Length;
+            foreach (var one in all) pendingDeletes.Add(one);
+          } catch {
+            CloseDeletes();
+            throw;
+          }
+        }
+      } catch (Exception error) {
+        if (!certain) return;
+        throw new Fail(error is Fail fail ? fail.Kind : Trouble.Other, () => L.T("NeuroGrid kann sich gerade nicht notieren, was es löscht, etwa weil der Platz in deinem Benutzerordner nicht reicht. Es bleibt da", "NeuroGrid cannot note at the moment what it deletes, perhaps because there is not enough space in your home folder. It stays"));
       }
     }
 
@@ -294,7 +301,13 @@ namespace NeuroGrid.Core {
         var bytes = Encoding.UTF8.GetBytes(string.Join("\n", folders));
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
         var escaped = new List<string>(folders.Count);
-        foreach (var folder in folders) escaped.Add(EscapeLine(folder) + (MountPointOf(folder) is { } mount ? "\t" + EscapeLine(mount) : ""));
+        var now = new Dictionary<string, string>();
+        foreach (var folder in folders) {
+          if (!places.TryGetValue(folder, out var mount)) mount = MountPointOf(folder);
+          now[folder] = mount;
+          escaped.Add(EscapeLine(folder) + (mount != null ? "\t" + EscapeLine(mount) : ""));
+        }
+        places = now;
         var bytes = Encoding.UTF8.GetBytes(string.Join("\n", escaped));
 #endif
         file.Position = 0;

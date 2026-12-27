@@ -308,9 +308,10 @@ namespace NeuroGrid.Core {
       return mode & 0x1C0 | own << 3 | others;
     }
 
-    static bool IsNoList(int error) => error == ENODATA || error == EOPNOTSUPP || error == ENOSYS;
+    static bool IsNoList(int error) => error == ENODATA || error == EOPNOTSUPP || error == ENOSYS || error == EINVAL;
     static bool CannotKeepList(int error) => error == EOPNOTSUPP || error == ENOSYS || error == EPERM || error == EINVAL;
 
+    /// <summary>Only for the lists of who may do what.</summary>
     static byte[] ReadXattr(int fd, string name) {
       fixed (byte* n = ToBytesZ(name)) {
         // Hardly any file has one.
@@ -325,16 +326,25 @@ namespace NeuroGrid.Core {
     }
 
     /// <summary>Whether a list says more than the rights alone.</summary>
-    public static bool HasAccessList(string path) => ReadXattr(path, AccessList) != null;
+    public static bool HasAccessList(string path) => ReadList(path, AccessList) != null;
+
+    /// <summary>Some network drives and drives of programs say with EINVAL that they do not know such lists. That must not keep anything from being copied.</summary>
+    static byte[] ReadList(string path, string name) {
+      try {
+        return ReadXattr(path, name);
+      } catch (Fail fail) when (fail.Code == EINVAL) {
+        return null;
+      }
+    }
 
     /// <summary>Gives a copied folder the rights of its original, and the lists of who may do what, also for new things in it. Returns the rights it has then.</summary>
     public static ushort CopyRights(string from, string to, ushort mode) {
       EnsureWriteAllowed(to);
-      var list = ReadXattr(from, AccessList);
+      var list = ReadList(from, AccessList);
       var narrow = list == null ? mode & 0x1FFu : ModeWithoutList(mode & 0x1FFu, list);
       SetMode(to, (ushort)narrow);
       if (list != null && !WriteList(to, AccessList, list)) return (ushort)narrow;
-      if (ReadXattr(from, DefaultList) is { } later) WriteList(to, DefaultList, later);
+      if (ReadList(from, DefaultList) is { } later) WriteList(to, DefaultList, later);
       return (ushort)(mode & 0x1FF);
     }
 
@@ -887,6 +897,8 @@ namespace NeuroGrid.Core {
       /// <summary>It got its other name as a second one, because the drive cannot rename without replacing.</summary>
       internal bool Linked;
       internal FileFacts Before;
+      /// <summary>When it was changed last, right after it got its other name.</summary>
+      internal long Renaming;
 
       public Doomed(string path, Func<FileFacts, string, bool> still) {
         (Path, Still, Name) = (path, still, Paths.Name(path));
@@ -1007,6 +1019,7 @@ namespace NeuroGrid.Core {
         TempNotes.ClearPendingDelete(one.Path, one.Temp);
         throw;
       }
+      one.Renaming = LookAt(one.Folder, one.TempName, one.Temp).Changed;
       TestAfterDeleteRename?.Invoke(one.Path, one.Temp);
     }
 
@@ -1041,7 +1054,8 @@ namespace NeuroGrid.Core {
       }
       if (after.IsRegular && (written.Contains((after.Dev, after.Ino)) || written.Contains((one.Before.Dev, one.Before.Ino)))) throw Core.Fail.Of(EBUSY);
       // A second name without a number to tell that it is the same file: then only its content counts.
-      after.Changed = one.Linked && !after.Id.Known ? 0 : one.Before.Changed;
+      // The same if anything has touched it since: its turn may come only after many others, and programs can set the old time again.
+      after.Changed = one.Linked && !after.Id.Known || after.Changed != one.Renaming ? 0 : one.Before.Changed;
 
       if (!one.Still(after, one.Temp)) {
         RestoreBack(one);
