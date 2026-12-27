@@ -118,7 +118,9 @@ Optional lässt sich ein Startordner übergeben (relative Pfade beziehen sich au
 ./Release/NeuroGrid-x86_64.AppImage ~/Bilder
 ```
 
-Weitere Optionen: `-force-glcore` (OpenGL Core 4.5 als Rückfall statt Vulkan), `SDL_VIDEODRIVER=wayland` (falls XWayland auf NVIDIA/KDE hängt). Unter Wayland mit NVIDIA setzt `AppRun` automatisch `__NV_DISABLE_EXPLICIT_SYNC=1`, um den bekannten Explicit-Sync-Fehler zu umgehen.
+Ein zweiter Start ohne Startordner öffnet kein weiteres Fenster, sondern meldet sich im offenen Programm. Mit Startordner oder Option geht ein eigenes Fenster auf.
+
+Weitere Optionen: `-force-glcore` (OpenGL Core 4.5 als Rückfall statt Vulkan, vor oder nach dem Startordner), `SDL_VIDEODRIVER=wayland` (falls XWayland auf NVIDIA/KDE hängt). Unter Wayland mit NVIDIA setzt `AppRun` automatisch `__NV_DISABLE_EXPLICIT_SYNC=1`, um den bekannten Explicit-Sync-Fehler zu umgehen.
 
 ### Sicherheit und Speicherorte unter Linux
 

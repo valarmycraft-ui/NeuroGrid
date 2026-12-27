@@ -242,16 +242,14 @@ namespace NeuroGrid.App {
 
     /// <summary>What someone typed or pasted, perhaps in quotes as Windows copies it. Null if it is no path.</summary>
     internal static string TypedPath(string text) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       text = text.Trim();
       if (text.Length > 1 && text[0] == '"' && text[text.Length - 1] == '"') text = text.Substring(1, text.Length - 2);
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       if (text.StartsWith("%")) text = Environment.ExpandEnvironmentVariables(text);
       if (Regex.IsMatch(text, "^[a-zA-Z]:$")) return text + "\\";
       return Regex.IsMatch(text, @"^([a-zA-Z]:[\\/]|\\\\[^\\])") ? text : null;
 #else
-      if (text == "~") return Environment.GetEnvironmentVariable("HOME") ?? "/";
-      if (text.StartsWith("~/", StringComparison.Ordinal)) return (Environment.GetEnvironmentVariable("HOME") ?? "").TrimEnd('/') + text.Substring(1);
-      return text.StartsWith("/", StringComparison.Ordinal) ? text : null;
+      return Paths.Typed(text);
 #endif
     }
 
@@ -259,7 +257,7 @@ namespace NeuroGrid.App {
       if (!Shown) Open();
       text = typed.Trim();
       field.Show(text, text.Length);
-      if (TypedPath(text) is { } path) _ = Jump(path);
+      if (TypedPath(typed) is { } path) _ = Jump(path);
       else Begin();
     }
 

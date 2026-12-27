@@ -23,7 +23,7 @@ namespace NeuroGrid.App {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       path.IndexOf(@":\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase) == 1;
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-      path.Contains("/.local/share/Trash/files/") || path.Contains("/.Trash-") || path.Contains("/.Trash/");
+      RecycleBin.Holds(path);
 #endif
 
     /// <summary>Takes the user to the room something lies in and points it out there. Never opens anything.</summary>
@@ -64,7 +64,11 @@ namespace NeuroGrid.App {
     static async Task Start(Entry entry) {
       try {
         await Previews.Open(entry.Path);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Ng.Dialogs?.Notice(L.T($"„{entry.Name}“ wird auf dem Bildschirm des PCs geöffnet", $"“{entry.Name}” is opening on the screen of the PC"));
+#else
+        Ng.Dialogs?.Notice(L.T($"„{entry.Name}“ wird geöffnet.", $"“{entry.Name}” opens."), NoticeKind.Good);
+#endif
       } catch (FileTrouble trouble) {
         if (trouble.Kind != Trouble.Cancelled) Ng.Dialogs?.Notice(trouble.Message, NoticeKind.Bad);
       }

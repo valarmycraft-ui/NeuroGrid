@@ -75,11 +75,11 @@ namespace NeuroGrid.App {
       // {"do":"enter","path":...} without the hub in between, and the folder to begin with for those who start the program with one.
       Simulation.On("enter", line => Ng.Rooms?.Enter((string)line["path"], (string)line["focus"]));
       // What follows an option such as -logFile belongs to that option. Ours begin with two dashes and stand alone.
-      var given = Environment.GetCommandLineArgs();
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      var given = Environment.GetCommandLineArgs();
       var wanted = given.Where((argument, i) => i > 0 && (!given[i - 1].StartsWith("-") || given[i - 1].StartsWith("--")) && argument.Length > 2 && (argument[1] == ':' || argument.StartsWith(@"\\"))).FirstOrDefault();
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-      var wanted = given.Where((argument, i) => i > 0 && (!given[i - 1].StartsWith("-") || given[i - 1].StartsWith("--")) && argument.StartsWith("/", StringComparison.Ordinal)).FirstOrDefault();
+      var wanted = StartArguments.Folder(Environment.GetCommandLineArgs());
 #endif
       Ng.Rooms?.EnterHub();
       if (Ng.Rooms == null) yield break;
@@ -135,6 +135,8 @@ namespace NeuroGrid.App {
       var dt = Mathf.Min(0.1f, Time.unscaledDeltaTime);
       foreach (var part in parts) {
         if (part.Failures >= MaxFailures || !running && part != parts[0]) continue;
+        // The picture stays while jobs tidy up, but only the note about that goes on.
+        if (Main.Leaving && part.Thing is not Dialogs) continue;
         try {
           part.Update(dt);
           part.Failures = 0;

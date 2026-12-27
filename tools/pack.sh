@@ -96,7 +96,7 @@ for pkg in [
 ]:
     matches = sorted(glob.glob(os.path.join(cache, f"{pkg}@*")))
     if not matches:
-        continue
+        sys.exit(f"Paket fehlt: {pkg} (zuerst tools/build.sh ausführen)")
     folder = matches[0]
     for name in sorted(os.listdir(folder)):
         if name in ("LICENSE.md", "LICENSE.txt", "Third Party Notices.md", "Third Party Notices.txt"):
@@ -110,7 +110,7 @@ lines = [
 ]
 for title, path in parts:
     if not os.path.isfile(path):
-        continue
+        sys.exit(f"Lizenz fehlt: {path}")
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         body = f.read().replace("\r\n", "\n")
     lines.extend(["", "=" * 70, title, "=" * 70, "", body])
@@ -140,19 +140,25 @@ HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 BASE_DIR="${OWD:-$PWD}"
 
 # Relative Pfadargumente beziehen sich auf $OWD (nicht auf das eingehängte AppDir).
+# Was auf eine Unity-Option mit Wert folgt, gehört zu ihr. Dieselbe Liste steht in Core/Linux.Start.cs (StartArguments).
 args=()
-prev=""
+is_value=""
 for arg in "$@"; do
-  if [[ "$prev" == "-"* && "$prev" != "--"* ]]; then
+  if [[ -n "$is_value" ]]; then
     args+=("$arg")
-  elif [[ "$arg" == "-"* || "$arg" == /* || -z "$arg" ]]; then
+    is_value=""
+    continue
+  fi
+  case "${arg,,}" in
+    -logfile|-screen-width|-screen-height|-screen-fullscreen|-screen-quality|-monitor|-job-worker-count|-force-device-index|-profiler-log-file|-profiler-maxusedmemory) is_value=1 ;;
+  esac
+  if [[ "$arg" == "-"* || "$arg" == /* || -z "$arg" ]]; then
     args+=("$arg")
   elif [[ -e "$BASE_DIR/$arg" ]]; then
     args+=("$(readlink -f -- "$BASE_DIR/$arg")")
   else
     args+=("$arg")
   fi
-  prev="$arg"
 done
 
 if [[ -n "${LD_LIBRARY_PATH+x}" ]]; then

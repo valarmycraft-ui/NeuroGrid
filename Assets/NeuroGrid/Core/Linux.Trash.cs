@@ -479,12 +479,14 @@ namespace NeuroGrid.Core {
       return Paths.IsRoot(path) ? null : new RecycledItem { Original = path, Deleted = deleted };
     }
 
+    /// <summary>Whether something is what the user deleted, or lies in it. Only looks at the path and the mounts known already, never at the drive.</summary>
     internal static bool IsInsideTrash(string path) {
       if (string.IsNullOrEmpty(path)) return false;
-      if (!string.IsNullOrEmpty(TestHomeTrash) && Linux.IsSameOrInside(path, TestHomeTrash)) return true;
-      var homeTrash = HomeTrashDir;
-      if (!string.IsNullOrEmpty(homeTrash) && Linux.IsSameOrInside(path, Paths.Join(homeTrash, "files"))) return true;
-      return path.Contains("/.local/share/Trash/files/") || path.Contains("/.Trash-") || path.Contains("/.Trash/");
+      if (Paths.IsInside(path, Paths.Join(HomeTrashDir, "files"))) return true;
+      var top = TestTopDir != null ? TestTopDir(path) : Linux.MountOf(path)?.MountPoint;
+      if (string.IsNullOrEmpty(top)) return false;
+      var uid = Linux.AccountIdNum.ToString(CultureInfo.InvariantCulture);
+      return Paths.IsInside(path, Paths.Join(top, ".Trash-" + uid + "/files")) || Paths.IsInside(path, Paths.Join(top, ".Trash/" + uid + "/files"));
     }
   }
 }

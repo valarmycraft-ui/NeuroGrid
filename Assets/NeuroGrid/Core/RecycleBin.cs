@@ -398,6 +398,8 @@ namespace NeuroGrid.Core {
     public static Task<List<RecycledItem>> List(CancellationToken token = default) => LinuxTrash.List(token);
     /// <summary>Drives that did not answer when List was called last. What is in their trash is missing there.</summary>
     public static IReadOnlyList<string> Silent => LinuxTrash.Silent;
+    /// <summary>Whether something lies in one of the bins of the user. Does not touch the drive.</summary>
+    public static bool Holds(string path) => LinuxTrash.IsInsideTrash(path);
     internal static bool IsOdd(string name) => false;
     internal static RecycledItem Read(string info) => LinuxTrash.Read(info);
     internal static List<RecycledItem> ListFolder(string folder, CancellationToken token = default) => LinuxTrash.ListFolder(folder, null, token);
