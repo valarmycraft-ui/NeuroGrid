@@ -13,7 +13,11 @@ namespace NeuroGrid.App {
   /// to somewhere else; what is in a single crate is the business of its miniature. Either a tree or floors above each other.
   /// </summary>
   public sealed class Atlas : IAtlas, IDisposable {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     const float TwiceSeconds = 0.6f, BarWidth = 0.56f;
+#else
+    const float TwiceSeconds = 0.6f, BarWidth = 0.66f;
+#endif
     /// <summary>The map is laid out larger than it is shown. It stands within reach, in front of the crates of the room, so it has to be small.</summary>
     const float Scale = 0.74f;
     const int PerRow = 6, PerPage = Gallery.CratesPerSector, MaxAbove = 3, MaxBelow = 16;
@@ -68,7 +72,13 @@ namespace NeuroGrid.App {
       var row = bar.Body.Row(0.052f);
       enter = row.Button(Icon.Enter, () => L.T("Betreten", "Enter"), Enter);
       enter.EnabledIf = () => chosen != null && !Paths.Same(chosen, here);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       row.Button(Icon.Up, () => L.T("Ebene hoch", "Level up"), () => Ng.Rooms?.Up()).EnabledIf = () => !string.IsNullOrEmpty(here);
+#else
+      var upBtn = row.Button(Icon.Up, () => L.T("Ebene hoch", "Level up"), () => Ng.Rooms?.Up());
+      upBtn.EnabledIf = () => !string.IsNullOrEmpty(here);
+      upBtn.Share = 1.4f;
+#endif
       row.Button(Icon.Group, () => floors ? L.T("Als Baum", "As a tree") : L.T("Als Etagen", "As floors"), () => {
         floors = !floors;
         stale = true;

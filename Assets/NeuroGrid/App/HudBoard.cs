@@ -10,7 +10,11 @@ namespace NeuroGrid.App {
   /// what the hand points at. The groups all have the same height, so that nothing moves away under the hand.
   /// </summary>
   sealed class HudBoard : IDisposable {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     public const float Width = 0.6f;
+#else
+    public const float Width = 0.70f;
+#endif
     const float Tile = 0.072f, Content = 0.28f, Line = 0.04f;
     const int Remembered = 30;
 
@@ -39,7 +43,11 @@ namespace NeuroGrid.App {
       path = body.Add(new HudPath(commands.Go));
       var ways = body.Row(0.062f);
       // As wide as their words need.
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       foreach (var (id, share) in new[] { ("back", 0.95f), ("forward", 1.1f), ("up", 0.75f), ("hub", 1.4f) }) Upright(ways, id).Share = share;
+#else
+      foreach (var (id, share) in new[] { ("back", 1.1f), ("forward", 0.9f), ("up", 0.85f), ("hub", 1.6f) }) Upright(ways, id).Share = share;
+#endif
       foreach (var (id, loads) in new[] { ("refresh", false), ("cancel", true) }) {
         var button = Upright(ways, id);
         (button.Share, button.ShownIf) = (1.4f, () => commands.Loads == loads);

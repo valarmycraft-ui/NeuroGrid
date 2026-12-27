@@ -321,7 +321,11 @@ namespace NeuroGrid.App {
     }
     public void Say(string words) => Say(() => words);
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     float LineHeight => size * 1.25f;
+#else
+    float LineHeight => size * 1.42f;
+#endif
     float Left => Icon == Icon.None ? 0 : size * 1.9f;
 
     protected internal override float WantedWidth() => Width;
