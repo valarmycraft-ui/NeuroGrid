@@ -1,4 +1,3 @@
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -7,6 +6,9 @@ using System.Linq;
 using System.Threading;
 using NeuroGrid.Core;
 using NUnit.Framework;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using Win32 = NeuroGrid.Core.Linux;
+#endif
 
 namespace NeuroGrid.Tests {
   // Many of these once lost something in Filewalker, or said something wrong about it.
@@ -15,21 +17,90 @@ namespace NeuroGrid.Tests {
 
     Jobs Far() => Make(new JobTools { Move = OtherDrive });
 
+    // What the two systems say in different ways.
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    const int DiskFull = 112, DriveGone = 64, PieceMs = 5;
+    const string OddName = "punkt.";
+    static long Stamp(DateTime time) => time.ToFileTimeUtc();
+    static string Attachment(string name) => name;
+    static List<(string Name, long Size)> Attachments(string path) => Win32.Streams(path);
+    static void HardLink(string link, string file) => TestFolder.Run("cmd.exe", $"/d /c mklink /H \"{link}\" \"{file}\"");
+    static void RemoveLink(string link) => Directory.Delete(link);
+    /// <summary>Nobody else can read it meanwhile.</summary>
+    static IDisposable Closed(string path) => new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    /// <summary>A program works with it, so that it can be read but not deleted.</summary>
+    static IDisposable Used(string path) => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+    static IDisposable Written(string path) => new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+    static FileCopier InPieces => Win32.CopyFile;
+    static FileCopier Slowly => Win32.CopyFile;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    const int DiskFull = Linux.ENOSPC, DriveGone = Linux.ENODEV, PieceMs = 20;
+    const string OddName = "pun\\kt:\n.";
+    static long Stamp(DateTime time) => Linux.FromDateTime(time);
+    static string Attachment(string name) => "user." + name;
+    static List<(string Name, long Size)> Attachments(string path) => Linux.Xattrs(path);
+    static void HardLink(string link, string file) => TestFolder.Run("ln", $"\"{file}\" \"{link}\"");
+    static void RemoveLink(string link) => File.Delete(link);
+    /// <summary>Nobody can read it meanwhile. Open files keep nobody out here, only rights do.</summary>
+    static IDisposable Closed(string path) {
+      Linux.SetMode(path, 0);
+      return new Later(() => Linux.SetMode(path, 0x1A4 /* 0644 */));
+    }
+    /// <summary>Another program has it open for writing, so that it can be read but is not deleted.</summary>
+    static IDisposable Used(string path) {
+      var start = new ProcessStartInfo("sh", $"-c \"exec 3<>'{path}' && echo ready && read end\"") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true };
+      var program = Process.Start(start);
+      Assert.AreEqual("ready", program.StandardOutput.ReadLine());
+      return new Later(() => {
+        program.StandardInput.Close();
+        Assert.IsTrue(program.WaitForExit(10_000));
+        program.Dispose();
+      });
+    }
+    static IDisposable Written(string path) => Used(path);
+    /// <summary>As between two drives: btrfs and xfs would otherwise share the content of any file at once, and there would be nothing to stop or to measure.</summary>
+    static FileCopier InPieces => (from, to, progress) => {
+      Linux.TestFullAfterBytes = long.MaxValue;
+      try {
+        Linux.CopyFile(from, to, progress);
+      } finally {
+        Linux.TestFullAfterBytes = null;
+      }
+    };
+    static FileCopier Slowly => (from, to, progress) => InPieces(from, to, bytes => {
+      Thread.Sleep(5);
+      return progress(bytes);
+    });
+    sealed class Later : IDisposable {
+      readonly Action work;
+      public Later(Action work) => this.work = work;
+      public void Dispose() => work();
+    }
+#endif
+
     [Test] public void Copies_folders_with_everything_inside_and_undoes_that_into_the_bin() {
       at.Folder("q", "innen");
       Put("q\\innen\\x.txt");
       Put("q\\x.txt");
       Attach(At("q", "x.txt"), Win32.ZoneStream, "netz");
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       File.SetAttributes(At("q", "x.txt"), FileAttributes.Hidden | FileAttributes.ReadOnly);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Win32.SetMode(At("q", "x.txt"), 0x120 /* 0440 */);
+#endif
       at.Junction(At("q", "verweis"), At("q", "innen"));
-      Win32.SetTimes(At("q", "innen", "x.txt"), 0, Past.ToFileTimeUtc());
-      Win32.SetTimes(At("q"), 0, Past.ToFileTimeUtc());
+      Win32.SetTimes(At("q", "innen", "x.txt"), 0, Stamp(Past));
+      Win32.SetTimes(At("q"), 0, Stamp(Past));
       var jobs = MakeWithBin();
       var job = Good(jobs.Copy(One(At("q")), Target));
       Assert.AreEqual((At("ziel", "q"), 5, 5, 20L, 20L), (job.Results.Single(), job.TotalItems, job.DoneItems, job.TotalBytes, job.DoneBytes));
       Assert.AreEqual("q\\innen\\x.txt", Read("ziel", "q", "innen", "x.txt"));
       Assert.AreEqual("netz", Attached(At("ziel", "q", "x.txt"), Win32.ZoneStream));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Assert.AreEqual(FileAttributes.Hidden | FileAttributes.ReadOnly, File.GetAttributes(At("ziel", "q", "x.txt")) & (FileAttributes.Hidden | FileAttributes.ReadOnly));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Assert.AreEqual(0x120, Win32.Look(At("ziel", "q", "x.txt")).Mode & 0x1FF);
+#endif
       Assert.IsTrue(IsLink(At("ziel", "q", "verweis")));
       Assert.AreEqual((Past, Past), (Directory.GetLastWriteTimeUtc(At("ziel", "q")), File.GetLastWriteTimeUtc(At("ziel", "q", "innen", "x.txt"))));
 
@@ -40,7 +111,11 @@ namespace NeuroGrid.Tests {
       Assert.AreEqual(At("q (2)"), Good(jobs.Copy(One(At("q")), at.Path)).Results.Single());
       for (var i = 0; i < 3; i++) Good(jobs.Undo());
       Assert.AreEqual(("", "bin q ziel", ""), (List("ziel"), List(), jobs.UndoLabel));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Assert.AreEqual(6, Directory.GetFileSystemEntries(At("bin")).Length);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Assert.AreEqual((3, 3), (Directory.GetFileSystemEntries(At("bin", "files")).Length, Directory.GetFileSystemEntries(At("bin", "info")).Length));
+#endif
     }
 
     [Test] public void Leaves_out_what_is_there_already_if_asked_to() {
@@ -125,13 +200,13 @@ namespace NeuroGrid.Tests {
       at.Junction(At("q", "verweis"), At("echt"));
       var jobs = Make();
       Good(jobs.Copy(One(At("q")), Target));
-      Directory.Delete(At("ziel", "q", "verweis"));
+      RemoveLink(At("ziel", "q", "verweis"));
       Put("ziel\\q\\verweis", "eigener Text");
       Bad(jobs.Undo());
       Assert.AreEqual("eigener Text", Read("ziel", "q", "verweis"));
 
       Good(jobs.Copy(One(At("q")), at.Path));
-      Directory.Delete(At("q", "verweis"));
+      RemoveLink(At("q", "verweis"));
       Directory.Delete(At("q"), true);
       Bad(jobs.Undo());
       Assert.AreEqual("leer verweis", List("q (2)"));
@@ -141,7 +216,7 @@ namespace NeuroGrid.Tests {
       at.Folder("q");
       Put("q\\a.txt");
       Put("q\\zu.txt");
-      using var held = new FileStream(At("q", "zu.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+      using var held = Closed(At("q", "zu.txt"));
       var jobs = Make();
       var job = Bad(jobs.Copy(new[] { At("q"), At("fehlt") }, Target), JobState.Partly);
       Assert.AreEqual(("q", "a.txt", 2), (List("ziel"), List("ziel", "q"), job.Problems.Count));
@@ -206,22 +281,31 @@ namespace NeuroGrid.Tests {
     [Test] public void Moves_to_another_drive_and_back() {
       at.Folder("q", "leer");
       Put("q\\a.txt");
-      Win32.SetTimes(At("q", "a.txt"), Past.ToFileTimeUtc(), Past.ToFileTimeUtc());
+      Win32.SetTimes(At("q", "a.txt"), Stamp(Past), Stamp(Past));
       File.SetAttributes(At("q", "a.txt"), FileAttributes.ReadOnly);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       File.SetAttributes(At("q"), FileAttributes.ReadOnly | FileAttributes.Directory);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Win32.SetMode(At("q"), 0x1C8 /* 0710 */);
+#endif
       var jobs = Far();
       var job = Good(jobs.Move(One(At("q")), Target));
       Assert.AreEqual((7L, 7L, 3, 3), (job.TotalBytes, job.DoneBytes, job.TotalItems, job.DoneItems));
       Assert.AreEqual(("ziel", "a.txt leer"), (List(), List("ziel", "q")));
       var facts = Win32.Look(At("ziel", "q", "a.txt"));
-      Assert.AreEqual((Past.ToFileTimeUtc(), Past.ToFileTimeUtc(), 1u), (facts.Created, facts.Modified, facts.Attributes & 1));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      Assert.AreEqual((Stamp(Past), Stamp(Past), 1u), (facts.Created, facts.Modified, facts.Attributes & 1));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // Nobody can choose when a file was created here.
+      Assert.AreEqual((Stamp(Past), 0, 0x1C8), (facts.Modified, facts.Mode & 0x92 /* 0222 */, Win32.Look(At("ziel", "q")).Mode & 0x1FF));
+#endif
       Good(jobs.Undo());
       Assert.AreEqual(("q ziel", "", "q\\a.txt"), (List(), List("ziel"), Read("q", "a.txt")));
     }
 
     [Test] public void Removing_an_original_leaves_other_hard_links_as_they_were() {
       Put("a.txt");
-      TestFolder.Run("cmd.exe", $"/d /c mklink /H \"{At("b.txt")}\" \"{At("a.txt")}\"");
+      HardLink(At("b.txt"), At("a.txt"));
       File.SetAttributes(At("a.txt"), FileAttributes.ReadOnly);
       Good(Far().Move(One(At("a.txt")), Target));
       Assert.AreEqual(("b.txt ziel", "a.txt"), (List(), Read("b.txt")));
@@ -280,7 +364,7 @@ namespace NeuroGrid.Tests {
         var jobs = Make(new JobTools { Move = OtherDrive, Copy = (from, to, progress) => {
           if (from.EndsWith("b.txt")) {
             File.WriteAllText(to, "halb");
-            throw Fail.Of(112);
+            throw Fail.Of(DiskFull);
           }
           Win32.CopyFile(from, to, progress);
         } });
@@ -299,16 +383,20 @@ namespace NeuroGrid.Tests {
       var asked = 0;
       var jobs = Make(new JobTools { Copy = (from, to, progress) => {
         asked++;
-        throw Fail.Of(64);
+        throw Fail.Of(DriveGone);
       } });
       StringAssert.Contains("nicht erreichbar", Bad(jobs.Copy(One(At("q")), Target)).Message);
       Assert.AreEqual((1, ""), (asked, List("ziel")));
     }
 
     [Test] public void Stops_in_the_middle_of_a_large_file_and_tidies_up() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       PutLarge("gross.bin", 2L << 30);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      File.WriteAllBytes(At("gross.bin"), new byte[64 << 20]);
+#endif
       foreach (var move in new[] { false, true }) {
-        var jobs = Far();
+        var jobs = Make(new JobTools { Move = OtherDrive, Copy = Slowly });
         var job = move ? jobs.Move(One(At("gross.bin")), Target) : jobs.Copy(One(At("gross.bin")), Target);
         TestFolder.Until(() => job.DoneBytes > 0 || job.Finished, "started", 20_000);
         job.Cancel();
@@ -353,14 +441,14 @@ namespace NeuroGrid.Tests {
       new Random(1).NextBytes(data);
       File.WriteAllBytes(At("gross.bin"), data);
       Attach(At("gross.bin"), "notiz", "an gross");
-      Win32.SetTimes(At("gross.bin"), 0, Past.ToFileTimeUtc());
+      Win32.SetTimes(At("gross.bin"), 0, Stamp(Past));
       var seen = new List<long>();
       Job job = null;
-      var jobs = Make(new JobTools { Copy = (from, to, progress) => Win32.CopyFile(from, to, bytes => {
+      var jobs = Make(new JobTools { Copy = (from, to, progress) => InPieces(from, to, bytes => {
         var go = progress(bytes);
         if (job != null) seen.Add(job.DoneBytes);
         // Slow enough for a measurement.
-        Thread.Sleep(5);
+        Thread.Sleep(PieceMs);
         return go;
       }) });
       job = jobs.Copy(One(At("gross.bin")), Target);
@@ -379,7 +467,7 @@ namespace NeuroGrid.Tests {
 
     [Test] public void A_large_copy_still_counts_as_untouched_after_its_original_was_away() {
       File.WriteAllBytes(At("film.bin"), new byte[3 << 20]);
-      Win32.SetTimes(At("film.bin"), 0, Past.ToFileTimeUtc());
+      Win32.SetTimes(At("film.bin"), 0, Stamp(Past));
       at.Folder("fern");
       var jobs = Far();
       Good(jobs.Copy(One(At("film.bin")), Target));
@@ -411,24 +499,36 @@ namespace NeuroGrid.Tests {
     [Test] public void Lists_streams() {
       Put("日本 ä.txt");
       Attach(At("日本 ä.txt"), "über", "xyz");
-      Assert.AreEqual(new[] { ("über", 3L) }, Win32.Streams(At("日本 ä.txt")));
-      Assert.IsEmpty(Win32.Streams(at.Path));
-      Assert.Throws<Fail>(() => Win32.Streams(At("fehlt")));
+      Assert.AreEqual(new[] { (Attachment("über"), 3L) }, Attachments(At("日本 ä.txt")));
+      Assert.IsEmpty(Attachments(at.Path));
+      Assert.Throws<Fail>(() => Attachments(At("fehlt")));
     }
 
     [Test] public void A_folder_that_cannot_be_read_does_not_cost_the_others_what_belongs_to_them() {
       at.Folder("q", ".git");
       at.Folder("q", "geheim");
       Attach(At("q", ".git"), "notiz", "x");
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Win32.SetAttributes(At("q", ".git"), Win32.AttributeHidden);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Win32.SetMode(At("q", ".git"), 0x1C8 /* 0710 */);
+#endif
       at.Lock(At("q", "geheim"), true);
       try {
         StringAssert.Contains("geheim", Bad(Make().Copy(One(At("q")), Target), JobState.Partly).Message);
         Assert.AreEqual("x", Attached(At("ziel", "q", ".git"), "notiz"));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Assert.IsTrue((Win32.Look(At("ziel", "q", ".git")).Attributes & Win32.AttributeHidden) != 0);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        Assert.AreEqual(0x1C8, Win32.Look(At("ziel", "q", ".git")).Mode & 0x1FF);
+#endif
         Bad(Far().Move(One(At("q")), At("ziel", "q")));
       } finally {
         at.Lock(At("q", "geheim"), false);
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        // The copy has the same rights.
+        at.Lock(At("ziel", "q", "geheim"), false);
+#endif
       }
     }
 
@@ -437,7 +537,7 @@ namespace NeuroGrid.Tests {
       Put("q\\zu.txt", "zu");
       Put("q\\offen.txt", "offen");
       var jobs = Far();
-      using (new FileStream(At("q", "offen.txt"), FileMode.Open, FileAccess.Read, FileShare.Read)) {
+      using (Used(At("q", "offen.txt"))) {
         Bad(jobs.Move(One(At("q")), Target), JobState.Partly);
         Assert.AreEqual(("offen.txt", "offen.txt zu.txt"), (List("q"), List("ziel", "q")));
       }
@@ -471,24 +571,24 @@ namespace NeuroGrid.Tests {
       Assert.AreEqual(Trouble.InUse, Held(() => Assert.Throws<Fail>(() => Win32.Delete(At("a.txt"), _ => true)).Kind));
     }
     Trouble Held(Func<Trouble> work) {
-      using (new FileStream(At("a.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) return work();
+      using (Written(At("a.txt"))) return work();
     }
 
     [Test] public void Handles_very_long_paths_and_names_that_NET_would_change() {
       var deep = new List<string> { "q" };
       for (var i = 0; i < 8; i++) deep.Add(new string((char)('a' + i), 40));
       at.Folder(deep.ToArray());
-      at.File(string.Join("\\", deep) + "\\punkt.", "am Ende");
+      at.File(string.Join(Paths.SepText, deep) + Paths.SepText + OddName, "am Ende");
       var jobs = Far();
       Good(jobs.Copy(One(At("q")), Target));
       Good(jobs.Move(One(At("q")), At("ziel", "q")));
       Assert.IsFalse(Is("q"));
-      using (var reader = new StreamReader(Win32.OpenRead(At("ziel", "q", string.Join("\\", deep), "punkt.")))) Assert.AreEqual("am Ende", reader.ReadToEnd());
+      using (var reader = new StreamReader(Win32.OpenRead(At("ziel", "q", string.Join(Paths.SepText, deep), OddName)))) Assert.AreEqual("am Ende", reader.ReadToEnd());
     }
 
     [Test] public void Knows_its_temporary_names() {
       var notes = new TempNotes(null);
-      var path = notes.New("C:\\");
+      var path = notes.New(Paths.RootOf(at.Path));
       var name = Paths.Name(path);
       Assert.IsTrue(Jobs.IsTemporary(name) && Transfer.IsTemp(name) && Names.Problem(name) == "");
       Assert.IsFalse(Transfer.IsTemp("neurogrid.tmp") || Transfer.IsTemp(".neurogrid-x.tmp"));
@@ -496,8 +596,17 @@ namespace NeuroGrid.Tests {
       Assert.IsFalse(Jobs.IsTemporary(name));
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     [Test, Explicit("Needs another drive: set NEUROGRID_OTHER_DRIVE to an empty folder there.")] public void Moves_to_a_real_other_drive() {
       var other = Environment.GetEnvironmentVariable("NEUROGRID_OTHER_DRIVE");
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    [Test] public void Moves_to_a_real_other_drive() {
+      // Mostly in memory, which counts as a drive of its own.
+      var other = "/tmp/neurogrid-test-" + Guid.NewGuid().ToString("N");
+      if (Linux.Look("/tmp").Dev == Linux.Look(at.Path).Dev) Assert.Ignore("no other drive here");
+      Directory.CreateDirectory(other);
+      using var tidy = new Later(() => Directory.Delete(other, true));
+#endif
       Assert.IsTrue(Directory.Exists(other));
       at.Folder("q", "innen");
       Put("q\\innen\\a.txt");
@@ -507,63 +616,144 @@ namespace NeuroGrid.Tests {
       Good(jobs.Undo());
       Assert.AreEqual(("q\\innen\\a.txt", 0), (Read("q", "innen", "a.txt"), Directory.GetFileSystemEntries(other).Length));
     }
-  }
-}
-#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-using System;
-using System.IO;
-using System.Linq;
-using NeuroGrid.Core;
-using NUnit.Framework;
 
-namespace NeuroGrid.Tests {
-  public class TransferTests : JobCase {
-    [Test]
-    public void Copies_moves_and_undoes_on_linux() {
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    // Only on Linux
+
+    /// <summary>Not in pieces, as on btrfs and xfs, but at once.</summary>
+    [Test] public void Copies_that_share_their_content_are_complete_and_independent() {
+      var data = new byte[(3 << 20) + 5];
+      new Random(1).NextBytes(data);
+      File.WriteAllBytes(At("a.bin"), data);
+      var jobs = Make();
+      var job = Good(jobs.Copy(One(At("a.bin")), Target));
+      Assert.AreEqual((data.LongLength, data.LongLength), (job.TotalBytes, job.DoneBytes));
+      Assert.IsTrue(data.AsSpan().SequenceEqual(File.ReadAllBytes(At("ziel", "a.bin"))));
+      File.WriteAllText(At("a.bin"), "neu");
+      Assert.IsTrue(data.AsSpan().SequenceEqual(File.ReadAllBytes(At("ziel", "a.bin"))));
+      Bad(jobs.Undo());
+      Assert.AreEqual("a.bin", List("ziel"));
+    }
+
+    [Test] public void Relative_links_and_links_with_detours_keep_their_text() {
       at.Folder("q", "innen");
-      Put(At("q", "innen", "x.txt"), "deep");
-      Put(At("q", "x.txt"), "top");
-      Linux.CreateSymlink(At("q", "rel-link"), "innen/x.txt");
-
+      at.Folder("qx");
+      Put("q\\innen\\x.txt", "deep");
+      var goals = new Dictionary<string, string> {
+        { "a", "innen/x.txt" }, { "b", "../ziel" }, { "c", "fehlt" }, { "d", "back\\slash\n" },
+        { "e", At("q") + "/../qx" }, { "f", At("qx") }, { "g", "/" },
+      };
+      foreach (var (name, goal) in goals) Linux.CreateSymlink(At("q", name), goal);
+      Linux.CreateSymlink(At("q", "selbst"), At("q"));
+      Linux.CreateSymlink(At("q", "tief"), At("q", "innen") + "/");
       var jobs = MakeWithBin(1 << 20);
-      var copy = Good(jobs.Copy(One(At("q")), Target));
-      Assert.AreEqual("deep", Read("ziel", "q", "innen", "x.txt"));
-      Assert.AreEqual("top", Read("ziel", "q", "x.txt"));
-      Assert.AreEqual("innen/x.txt", Linux.ReadLink(At("ziel", "q", "rel-link")).Written);
-      Assert.IsTrue(IsLink(At("ziel", "q", "rel-link")));
-
+      Good(jobs.Copy(One(At("q")), Target));
+      foreach (var (name, goal) in goals) Assert.AreEqual(goal, Linux.ReadLink(At("ziel", "q", name)).Written);
+      Assert.AreEqual((At("ziel", "q"), At("ziel", "q", "innen") + "/"), (Linux.ReadLink(At("ziel", "q", "selbst")).Written, Linux.ReadLink(At("ziel", "q", "tief")).Written));
+      Assert.AreEqual("deep", Read("ziel", "q", "a"));
       Good(jobs.Undo());
       Assert.AreEqual("", List("ziel"));
     }
 
-    [Test]
-    public void Copies_sparse_file_without_expanding() {
+    [Test] public void Copies_sparse_file_without_expanding() {
       var sparse = At("sparse.bin");
       using (var fs = new FileStream(sparse, FileMode.CreateNew)) {
         fs.SetLength(64L << 20);
         fs.Position = 1024;
         fs.WriteByte(42);
       }
-      var dst = At("sparse-copy.bin");
-      Linux.CopyFile(sparse, dst, _ => true);
-      Assert.AreEqual(64L << 20, new FileInfo(dst).Length);
-      using (var fs = File.OpenRead(dst)) {
-        fs.Position = 1024;
-        Assert.AreEqual(42, fs.ReadByte());
+      foreach (var copy in new FileCopier[] { Linux.CopyFile, InPieces }) {
+        var dst = At("sparse-copy.bin");
+        copy(sparse, dst, _ => true);
+        Assert.AreEqual(64L << 20, new FileInfo(dst).Length);
+        using (var fs = File.OpenRead(dst)) {
+          fs.Position = 1024;
+          Assert.AreEqual(42, fs.ReadByte());
+        }
+        Linux.StatxAt(Linux.AT_FDCWD, dst, Linux.AT_SYMLINK_NOFOLLOW, out var stx);
+        Assert.Less((long)stx.Blocks * 512L, 4L << 20, "sparse file should not allocate 64 MB");
+        File.Delete(dst);
       }
-      Linux.StatxAt(Linux.AT_FDCWD, dst, Linux.AT_SYMLINK_NOFOLLOW, out var stx);
-      Assert.Less((long)stx.Blocks * 512L, 4L << 20, "sparse file should not allocate 64 MB");
     }
 
-    [Test]
-    public void Knows_temporary_names() {
-      var notes = new TempNotes(null);
-      var path = notes.New(at.Path);
-      var name = Paths.Name(path);
-      Assert.IsTrue(Jobs.IsTemporary(name) && Transfer.IsTemp(name) && Names.Problem(name) == "");
-      notes.Settled(path);
-      Assert.IsFalse(Jobs.IsTemporary(name));
+    /// <summary>Windows ignores this attribute of folders, but here nothing can be removed from such a folder.</summary>
+    [Test] public void Write_protected_folders_are_copied_and_the_copy_goes_again() {
+      at.Folder("q", "innen");
+      Put("q\\innen\\a.txt");
+      Linux.CreateSymlink(At("q", "innen", "verweis"), At("q", "innen", "a.txt"));
+      const int closed = 0x16D /* 0555 */;
+      Linux.SetMode(At("q", "innen"), closed);
+      Linux.SetMode(At("q"), closed);
+      try {
+        var jobs = Make();
+        Put("ziel\\q", "vergeben");
+        Good(jobs.Copy(One(At("q")), Target));
+        Assert.AreEqual((closed, closed), (Linux.Look(At("ziel", "q (2)")).Mode & 0x1FF, Linux.Look(At("ziel", "q (2)", "innen")).Mode & 0x1FF));
+        Assert.AreEqual(At("ziel", "q (2)", "innen", "a.txt"), Linux.ReadLink(At("ziel", "q (2)", "innen", "verweis")).Written);
+        Good(jobs.Undo());
+        Assert.AreEqual("q", List("ziel"));
+
+        // What was changed stays, and stays protected.
+        Good(jobs.Copy(One(At("q")), Target));
+        var changed = At("ziel", "q (2)", "innen", "a.txt");
+        File.WriteAllText(changed, "bearbeitet");
+        Bad(jobs.Undo());
+        Assert.AreEqual(("bearbeitet", closed), (File.ReadAllText(changed), Linux.Look(At("ziel", "q (2)", "innen")).Mode & 0x1FF));
+      } finally {
+        foreach (var folder in new[] { At("q"), At("ziel", "q (2)") }) {
+          if (!Directory.Exists(folder)) continue;
+          Linux.SetMode(folder, 0x1ED);
+          Linux.SetMode(Path.Combine(folder, "innen"), 0x1ED);
+        }
+      }
     }
+
+    [Test] public void Rights_can_be_given_back_but_never_through_a_link() {
+      at.Folder("zu");
+      Linux.SetMode(At("zu"), 0);
+      at.Junction(At("verweis"), At("zu"));
+      Linux.SetMode(At("verweis"), 0x1ED);
+      Assert.AreEqual(0, Linux.Look(At("zu")).Mode & 0x1FF);
+      Linux.SetMode(At("zu"), 0x1ED);
+      Assert.AreEqual(0x1ED, Linux.Look(At("zu")).Mode & 0x1FF);
+    }
+
+    [Test] public void Attributes_of_write_protected_files_come_along() {
+      Put("a.txt");
+      Attach(At("a.txt"), "notiz", "wichtig");
+      Linux.SetMode(At("a.txt"), 0x100 /* 0400 */);
+      Good(Far().Move(One(At("a.txt")), Target));
+      Assert.AreEqual(("ziel", "wichtig", 0x100), (List(), Attached(At("ziel", "a.txt"), "notiz"), Linux.Look(At("ziel", "a.txt")).Mode & 0x1FF));
+    }
+
+    [Test] public void What_cannot_be_removed_is_not_copied_to_another_drive_first() {
+      at.Folder("q", "innen");
+      Put("q\\innen\\a.txt");
+      Linux.SetMode(At("q", "innen"), 0x16D /* 0555 */);
+      try {
+        var jobs = Far();
+        StringAssert.Contains("innen", Bad(jobs.Move(One(At("q")), Target)).Message);
+        Assert.AreEqual(("", "innen", "a.txt", ""), (List("ziel"), List("q"), List("q", "innen"), jobs.UndoLabel));
+      } finally {
+        Linux.SetMode(At("q", "innen"), 0x1ED);
+      }
+    }
+
+    [Test] public void A_finished_copy_that_is_not_wanted_goes_even_if_it_is_write_protected() {
+      at.Folder("q");
+      Put("q\\a.txt");
+      Linux.SetMode(At("q"), 0x16D /* 0555 */);
+      var jobs = Make(new JobTools { Copy = (from, to, progress) => {
+        Linux.CopyFile(from, to, progress);
+        Put("ziel\\q", "war schneller");
+      } });
+      try {
+        Assert.AreEqual(1, Good(jobs.Copy(One(At("q")), Target, ConflictRule.Skip)).Skipped);
+        Assert.AreEqual(("q", "war schneller"), (List("ziel"), Read("ziel", "q")));
+      } finally {
+        Linux.SetMode(At("q"), 0x1ED);
+      }
+    }
+#endif
   }
 }
-#endif
