@@ -89,6 +89,7 @@ namespace NeuroGrid.Core {
     const int MaxErrors = 2000;
     readonly object gate = new object();
     readonly Process process;
+    readonly StreamReader complaints;
     readonly Thread errors;
     bool closed;
 
@@ -97,11 +98,12 @@ namespace NeuroGrid.Core {
     ToolPipe(Process process) {
       this.process = process;
       Output = process.StandardOutput.BaseStream;
+      complaints = process.StandardError;
       // Nobody reads them, but a full pipe would stop the tool.
       errors = new Thread(() => {
         try {
           var part = new char[MaxErrors];
-          while (process.StandardError.Read(part, 0, part.Length) > 0) { }
+          while (complaints.Read(part, 0, part.Length) > 0) { }
         } catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException) { }
       }) { IsBackground = true, Name = "NeuroGrid Tool" };
       errors.Start();
@@ -126,7 +128,9 @@ namespace NeuroGrid.Core {
       Kill();
       // Only a drive that does not answer keeps a killed process.
       process.WaitForExit(2000);
-      errors.Join(500);
+      // Disposing the process leaves its pipes open until the garbage collector comes by.
+      if (errors.Join(500)) complaints.Dispose();
+      Output.Dispose();
       lock (gate) {
         if (closed) return;
         closed = true;

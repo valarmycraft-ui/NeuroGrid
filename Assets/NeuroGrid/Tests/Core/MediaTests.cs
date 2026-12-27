@@ -232,6 +232,34 @@ namespace NeuroGrid.Tests {
     }
 
     [Test]
+    public void Pipes_of_ended_tools_are_closed_at_once() {
+      var path = Film("rohre.mp4", Drawn("testsrc2=s=160x90:r=10:d=20").Concat(Drawn("sine=d=20")).Concat(H264).ToArray());
+      var info = Info(path);
+      int Pipes() => Directory.GetFiles("/proc/self/fd").Count(each => {
+        try {
+          return Linux.ReadLinkAt(Linux.AT_FDCWD, each).StartsWith("pipe:");
+        } catch (FileTrouble) {
+          // Closed meanwhile.
+          return false;
+        } catch (Fail) {
+          return false;
+        }
+      });
+      Thread.Sleep(200);
+      GC.Collect();
+      GC.WaitForPendingFinalizers();
+      var before = Pipes();
+      for (var i = 0; i < 8; i++) {
+        using var pictures = new FilmReader(path, info, i);
+        using var sound = new SoundReader(path, info, i);
+        TestFolder.Until(() => pictures.Full && sound.Ready, "began");
+        Info(path);
+      }
+      // Without waiting for the garbage collector.
+      TestFolder.Until(() => Pipes() <= before, "closed", 3000);
+    }
+
+    [Test]
     public void Damaged_films_are_noticed() {
       var bytes = File.ReadAllBytes(Film("ganz.mp4", Drawn("testsrc2=s=160x90:r=10:d=2").Concat(H264).ToArray()));
       var text = Encoding.GetEncoding(28591).GetString(bytes);

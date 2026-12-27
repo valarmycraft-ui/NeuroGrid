@@ -168,13 +168,17 @@ namespace NeuroGrid.Core {
 
       byte[] output = null;
       string errText = "";
+      // Whoever reads them closes them. Disposing the process would leave them open until the garbage collector comes by.
+      var (fromOut, fromErr) = (process.StandardOutput, process.StandardError);
       var readOut = System.Threading.Tasks.Task.Run(() => {
+        using var from = fromOut;
         using var ms = new MemoryStream();
-        process.StandardOutput.BaseStream.CopyTo(ms);
+        from.BaseStream.CopyTo(ms);
         output = ms.ToArray();
       });
       var readErr = System.Threading.Tasks.Task.Run(() => {
-        errText = process.StandardError.ReadToEnd();
+        using var from = fromErr;
+        errText = from.ReadToEnd();
       });
 
       var watch = Stopwatch.StartNew();
