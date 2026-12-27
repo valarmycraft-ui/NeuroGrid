@@ -2,6 +2,7 @@ using System;
 
 namespace NeuroGrid.Core {
   public static class Names {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     /// <summary>Why Windows would not accept a name, for people to read, or "" if it does.</summary>
     public static string Problem(string name) {
       if (string.IsNullOrEmpty(name)) return L.T("Der Name fehlt", "The name is missing");
@@ -25,6 +26,20 @@ namespace NeuroGrid.Core {
       }
       return stem.Length == 4 && (stem.StartsWith("com", StringComparison.Ordinal) || stem.StartsWith("lpt", StringComparison.Ordinal)) && "0123456789¹²³".IndexOf(stem[3]) >= 0;
     }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>Under Linux only '/', '\0', '.' and '..' are forbidden, and names may be at most 255 bytes.</summary>
+    public static string Problem(string name) {
+      if (string.IsNullOrEmpty(name)) return L.T("Der Name fehlt", "The name is missing");
+      if (name == "." || name == "..") return L.T("Dieser Name ist reserviert", "This name is reserved");
+      if (name.IndexOf('/') >= 0) return L.T("Das Zeichen / ist nicht erlaubt", "The character / is not allowed");
+      if (name.IndexOf('\0') >= 0) return L.T("Das Nullzeichen ist nicht erlaubt", "The null character is not allowed");
+      if (Linux.HasRawBytes(name)) return L.T("Dieser Name enthält ungültige Bytes", "This name contains invalid bytes");
+      if (Linux.ByteLength(name) > Linux.MaxNameBytes) return L.T("Der Name ist zu lang (höchstens 255 Bytes)", "The name is too long (at most 255 bytes)");
+      return "";
+    }
+
+    public static bool IsReserved(string name) => false;
+#endif
 
     /// <summary>Splits a name in front of its extension, which includes the dot. Folders have none.</summary>
     public static (string Stem, string Extension) Split(string name, bool folder) {

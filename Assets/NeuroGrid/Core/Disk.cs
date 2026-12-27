@@ -46,6 +46,7 @@ namespace NeuroGrid.Core {
 
     /// <summary>All drives, and the given network shares. Takes 1.5 seconds at most: whoever has not answered by then is not Ready, or as it was last time.</summary>
     public static Task<List<Host>> Hosts(IEnumerable<string> shares, CancellationToken stop) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var roots = new List<string>();
       var drives = Win32.GetLogicalDrives();
       for (var i = 0; i < 26; i++) if ((drives >> i & 1) != 0) roots.Add((char)('A' + i) + ":\\");
@@ -67,12 +68,30 @@ namespace NeuroGrid.Core {
         }
         return roots.Select((root, i) => answers[i].IsCompleted ? answers[i].Result : Late(root)).ToList();
       });
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var mounts = Linux.ReadMounts(true);
+      var roots = Linux.ComputeGates(mounts);
+      var answers = roots.Select(root => AskLinux(root, mounts.FirstOrDefault(m => m.MountPoint == root))).ToArray();
+      return Run("Hosts", stop, () => {
+        try {
+          Task.WaitAll(answers, HostTimeout, stop);
+        } catch (OperationCanceledException) {
+          throw Linux.FailRead(Linux.ECANCELED);
+        }
+        return roots.Select((root, i) => answers[i].IsCompleted ? answers[i].Result : Late(root)).ToList();
+      });
+#endif
     }
 
     /// <summary>What to show for a host: "Daten (D:)", or what kind of drive it is if it has no name.</summary>
     public static string Title(Host host) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       if (host.Kind == HostKind.Share) return host.Label;
       return $"{(host.Label.Length > 0 ? host.Label : KindName(host.Kind))} ({Paths.Name(host.Path)})";
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      if (host.Path == "/") return host.Label.Length > 0 ? host.Label : "System (/)";
+      return host.Label.Length > 0 ? host.Label : KindName(host.Kind);
+#endif
     }
 
     static string KindName(HostKind kind) {
@@ -84,6 +103,7 @@ namespace NeuroGrid.Core {
       }
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     static Task<Host> Ask(string root) {
       lock (hostLock) {
         if (asking.TryGetValue(root, out var open)) return open;
@@ -165,6 +185,47 @@ namespace NeuroGrid.Core {
         Win32.CloseHandle(volume);
       }
     }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    static Task<Host> AskLinux(string root, MountEntry mount) {
+      lock (hostLock) {
+        if (asking.TryGetValue(root, out var open)) return open;
+        var answer = new TaskCompletionSource<Host>(TaskCreationOptions.RunContinuationsAsynchronously);
+        asking[root] = answer.Task;
+        Start("Host " + root, () => {
+          var host = ReadLinuxHost(root, mount);
+          lock (hostLock) {
+            known[root] = host;
+            asking.Remove(root);
+          }
+          answer.SetResult(host);
+        });
+        return answer.Task;
+      }
+    }
+
+    static Host Late(string root) {
+      lock (hostLock) if (known.TryGetValue(root, out var host)) return host;
+      return new Host { Path = root, Label = root == "/" ? "System" : Paths.Name(root), Kind = HostKind.Network };
+    }
+
+    static Host ReadLinuxHost(string root, MountEntry mount) {
+      var kind = HostKind.Fixed;
+      if (mount != null && mount.IsNetwork) kind = HostKind.Network;
+      else if (mount != null && mount.FsType is "iso9660" or "udf") kind = HostKind.Optical;
+      else if (root.StartsWith("/run/media/", StringComparison.Ordinal) || root.StartsWith("/media/", StringComparison.Ordinal)) kind = HostKind.Removable;
+      var label = root == "/" ? "System" : Paths.Name(root);
+      var host = new Host { Path = root, Label = label, Kind = kind };
+      try {
+        var (free, total) = Linux.Space(root);
+        host.Ready = true;
+        host.Free = free;
+        host.Total = total;
+      } catch (Fail) {
+        host.Ready = Linux.Exists(root);
+      }
+      return host;
+    }
+#endif
 
     // Folders
 
@@ -176,10 +237,10 @@ namespace NeuroGrid.Core {
       var folders = new List<Entry>();
       var files = new List<Entry>();
       using (var reader = new FolderReader()) {
-        if (!reader.Open(path)) throw Win32.Fail(reader.Error);
+        if (!reader.Open(path)) throw PlatformFail(reader.Error);
         var start = Paths.Join(path, "");
         while (reader.Next()) {
-          if (stop.IsCancellationRequested) throw Win32.Fail(1223);
+          if (stop.IsCancellationRequested) throw CancelledFail();
           if (IsUnfinished(reader)) continue;
           if (folders.Count + files.Count >= most) {
             throw new FileTrouble(Trouble.Other, L.T($"Dieser Ordner hat mehr als {most} Einträge, das sind zu viele", $"This folder has more than {most} entries, that is too many"));
@@ -187,7 +248,7 @@ namespace NeuroGrid.Core {
           (reader.IsFolder ? folders : files).Add(reader.Entry(start));
         }
         // Half a folder must not look like a whole one.
-        if (reader.Error != 0) throw Win32.Fail(reader.Error);
+        if (reader.Error != 0) throw PlatformFail(reader.Error);
       }
       Sort(folders);
       Sort(files);
@@ -201,6 +262,7 @@ namespace NeuroGrid.Core {
     public static unsafe Entry Look(string path) {
       DiskThreads.Enter();
       path = Paths.Normalize(path);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var raw = Paths.Raw(path);
       var entry = new Entry { Path = path, Name = Paths.Name(path) };
       uint attributes, tag = 0;
@@ -237,6 +299,25 @@ namespace NeuroGrid.Core {
         }
       }
       return entry;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      if (Linux.StatxAt(Linux.AT_FDCWD, path, Linux.AT_SYMLINK_NOFOLLOW, out var stx) != 0) throw Linux.FailRead(Linux.Errno);
+      var name = Paths.Name(path);
+      var isFolder = (stx.Mode & Linux.S_IFMT) == Linux.S_IFDIR;
+      var isLink = (stx.Mode & Linux.S_IFMT) == Linux.S_IFLNK;
+      var isSpecial = !isFolder && !isLink && (stx.Mode & Linux.S_IFMT) != Linux.S_IFREG;
+      return new Entry {
+        Path = path,
+        Name = name,
+        IsFolder = isFolder,
+        IsLink = isLink,
+        OnlineOnly = false,
+        Hidden = path != "/" && Linux.IsHiddenName(name),
+        Lossy = Linux.HasRawBytes(name),
+        Size = isFolder || isLink || isSpecial ? -1 : (long)stx.Size,
+        Modified = Linux.ToDateTime(stx.Mtime),
+        Created = Linux.ToDateTime(stx.Btime),
+      };
+#endif
     }
 
     /// <summary>Looks into a crate. `hidden` counts hidden entries, too, for when they are shown. Can be asked for hundreds of folders at once; they take turns.</summary>
@@ -248,7 +329,7 @@ namespace NeuroGrid.Core {
         answer.SetException(trouble);
         return answer.Task;
       }
-      var cancel = stop.Register(() => answer.TrySetException(Win32.Fail(1223)));
+      var cancel = stop.Register(() => answer.TrySetException(CancelledFail()));
       Queue(Paths.RootOf(path), () => {
         if (answer.Task.IsCompleted) return;
         Complete(answer, () => ReadGlimpse(path, stop, hidden));
@@ -265,9 +346,9 @@ namespace NeuroGrid.Core {
       var names = new List<string>();
       var letters = new Dictionary<string, int>();
       using (var reader = new FolderReader()) {
-        if (!reader.Open(path)) throw Win32.Fail(reader.Error);
+        if (!reader.Open(path)) throw PlatformFail(reader.Error);
         while (reader.Next()) {
-          if (stop.IsCancellationRequested) throw Win32.Fail(1223);
+          if (stop.IsCancellationRequested) throw CancelledFail();
           if (reader.Hidden && !hidden || IsUnfinished(reader)) continue;
           if (reader.IsFolder) {
             glimpse.Folders++;
@@ -279,7 +360,7 @@ namespace NeuroGrid.Core {
             letters[letter] = letters.TryGetValue(letter, out var count) ? count + 1 : 1;
           }
         }
-        if (reader.Error != 0) throw Win32.Fail(reader.Error);
+        if (reader.Error != 0) throw PlatformFail(reader.Error);
       }
       names.Sort(Paths.Compare);
       glimpse.FolderNames = names.Take(GlimpseNames).ToArray();
@@ -325,9 +406,23 @@ namespace NeuroGrid.Core {
       }
     }
 
+    static FileTrouble PlatformFail(int error) =>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      Win32.Fail(error);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.FailRead(error);
+#endif
+
+    static FileTrouble CancelledFail() =>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      Win32.Fail(1223);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.FailRead(Linux.ECANCELED);
+#endif
+
     static Task<T> Run<T>(string name, CancellationToken stop, Func<T> read) {
       var answer = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-      var cancel = stop.Register(() => answer.TrySetException(Win32.Fail(1223)));
+      var cancel = stop.Register(() => answer.TrySetException(CancelledFail()));
       Start(name, () => {
         Complete(answer, read);
         cancel.Dispose();
@@ -350,7 +445,11 @@ namespace NeuroGrid.Core {
 
     internal static Thread Start(string name, Action work, ThreadPriority priority = ThreadPriority.Normal) {
       var thread = new Thread(() => {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Win32.NoDialogs();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        Linux.NoDialogs();
+#endif
         try {
           work();
         } finally {

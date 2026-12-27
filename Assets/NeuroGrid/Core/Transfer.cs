@@ -105,7 +105,11 @@ namespace NeuroGrid.Core {
     public static string WithFreeName(string folder, string name, bool isFolder, ConflictRule rule, Action<string> attempt) {
       for (var n = 1; n < MaxNumber; n++) {
         var to = Paths.Join(folder, Names.Numbered(name, n, isFolder));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         if (!Win32.Exists(to)) {
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        if (!Linux.Exists(to)) {
+#endif
           try {
             attempt(to);
             return to;
@@ -122,13 +126,18 @@ namespace NeuroGrid.Core {
       var text = Fail.Text(error);
       Func<string> note = () => $"{Say.Quote(path)}: {text()}";
       var kind = Fail.KindOf(error);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       if (skipped == null || kind == Trouble.Full && (error as Fail)?.Code != Win32.FileTooLarge || kind == Trouble.Unreachable || skipped.Count >= MaxSkipped) throw new Fail(kind, note);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      if (skipped == null || kind == Trouble.Full && (error as Fail)?.Code != Linux.FileTooLarge || kind == Trouble.Unreachable || skipped.Count >= MaxSkipped) throw new Fail(kind, note);
+#endif
       skipped.Add(note);
     }
 
     /// <summary>Everything inside a file or folder. Links are not followed. With `skipped`, what cannot be read is left out and noted there.</summary>
     public static Tree Collect(string from, IFlow flow, List<Func<string>> skipped = null) {
       var tree = new Tree { From = from };
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var top = Win32.Look(from);
       tree.Parts.Add(new Part {
         Below = "", Kind = top.IsLink ? PartKind.Link : top.IsFolder ? PartKind.Folder : PartKind.File, ForFolder = top.IsFolder,
@@ -161,11 +170,53 @@ namespace NeuroGrid.Core {
         }
       }
       return tree;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var top = Linux.Look(from);
+      if (top.IsSpecial) throw new Fail(Trouble.Invalid, () => L.T("Pipes, Sockets und Gerätedateien lassen sich nicht kopieren", "Pipes, sockets and device files cannot be copied"));
+      tree.Parts.Add(new Part {
+        Below = "", Kind = top.IsLink ? PartKind.Link : top.IsFolder ? PartKind.Folder : PartKind.File, ForFolder = top.IsFolder,
+        Size = top.IsLink ? 0 : top.Size, Created = top.Created, Modified = top.Modified, Attributes = top.Mode,
+      });
+      if (!tree.IsFolder) return tree;
+      var open = new Stack<string>();
+      open.Push("");
+      using (var reader = new FolderReader()) {
+        while (open.Count > 0) {
+          var below = open.Pop();
+          var folder = from + below;
+          flow.At(Paths.Name(folder));
+          reader.Open(folder);
+          while (reader.Next()) {
+            if (flow.Cancelled) throw new Cancelled();
+            var subBelow = below + Paths.SepText + reader.Name.ToString();
+            var fullPath = from + subBelow;
+            if (reader.IsSpecial) {
+              Skip(skipped, fullPath, new Fail(Trouble.Invalid, () => L.T("Pipes, Sockets und Gerätedateien lassen sich nicht kopieren", "Pipes, sockets and device files cannot be copied")));
+              continue;
+            }
+            if (reader.IsFolder && !reader.IsLink && Linux.IsMountPoint(fullPath, true)) {
+              Skip(skipped, fullPath, new Fail(Trouble.Other, () => L.T("dort ist ein anderer Datenträger eingehängt", "another drive is mounted there")));
+              continue;
+            }
+            var part = new Part { Below = subBelow, Kind = reader.IsLink ? PartKind.Link : reader.IsFolder ? PartKind.Folder : PartKind.File, ForFolder = reader.IsFolder, Size = reader.Size, Modified = reader.ModifiedTime };
+            tree.Parts.Add(part);
+            if (part.Kind == PartKind.Folder) open.Push(part.Below);
+          }
+          if (reader.Error != 0) Skip(skipped, folder, Fail.Of(reader.Error));
+          if (flow.Cancelled) throw new Cancelled();
+        }
+      }
+      return tree;
+#endif
     }
 
     public sealed class Copying {
       public IFlow Flow;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       public FileCopier Copier = Win32.CopyFile;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      public FileCopier Copier = Linux.CopyFile;
+#endif
       /// <summary>What was left out is noted here. Without it, everything has to arrive.</summary>
       public List<Func<string>> Skipped;
       /// <summary>The originals will be deleted, so everything that belongs to them has to arrive, and has to be on the drive for certain.</summary>
@@ -182,6 +233,7 @@ namespace NeuroGrid.Core {
     /// </summary>
     public static void CopyTree(Tree tree, string temp, string final, Copying how) {
       var flow = how.Flow;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var root = Win32.VolumeRoot(Paths.Parent(temp));
       var isFat32 = Win32.FileSystem(root).Equals("FAT32", StringComparison.OrdinalIgnoreCase);
       tree.To = temp;
@@ -190,6 +242,17 @@ namespace NeuroGrid.Core {
         var home = Win32.VolumeRoot(tree.Real);
         tree.NotesChanges = !Win32.IsNetwork(home) && Win32.FileSystem(home) is "NTFS" or "ReFS";
       }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var root = Linux.VolumeRoot(Paths.Parent(temp) ?? "/");
+      var fs = Linux.FileSystem(root);
+      var isFat32 = fs is "vfat" or "msdos";
+      tree.To = temp;
+      tree.Real = Linux.RealPath(Paths.Parent(tree.From) ?? "/");
+      if (how.Strict) {
+        var home = Linux.VolumeRoot(tree.Real);
+        tree.NotesChanges = Linux.SupportsChangeTime(home);
+      }
+#endif
       var kept = new List<Part>(tree.Parts.Count);
       try {
         foreach (var part in tree.Parts) {
@@ -211,7 +274,11 @@ namespace NeuroGrid.Core {
         how.Finishing?.Invoke();
         // Last, because every new entry changes the time of its folder.
         for (var i = kept.Count - 1; i >= 0; i--) if (kept[i].Kind == PartKind.Folder) FinishFolder(tree, kept[i], how.Strict);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         if (how.Strict || Win32.DriveType(root) == 2) FlushAll(tree, kept, flow);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        if (how.Strict) FlushAll(tree, kept, flow);
+#endif
       } catch {
         tree.Parts.Clear();
         tree.Parts.AddRange(kept);
@@ -228,6 +295,7 @@ namespace NeuroGrid.Core {
 
     static void CopyFile(Tree tree, Part part, bool isFat32, Copying how) {
       string from = tree.FromOf(part), to = tree.ToOf(part);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var before = Win32.Look(from);
       if (before.IsLink || before.IsFolder) throw Changed();
       part.Size = before.Size;
@@ -262,21 +330,63 @@ namespace NeuroGrid.Core {
         Tell(0);
         throw;
       }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var before = Linux.Look(from);
+      if (before.IsLink || before.IsFolder || before.IsSpecial) throw Changed();
+      part.Size = before.Size;
+      if (isFat32 && part.Size > FatLimit) throw Fail.Of(Linux.FileTooLarge);
+      (part.Created, part.Modified, part.Attributes) = (before.Created, before.Modified, before.Mode);
+      long told = 0;
+      void Tell(long bytes) {
+        bytes = Math.Min(bytes, part.Size);
+        if (bytes == told) return;
+        how.Flow.Bytes(bytes - told);
+        told = bytes;
+      }
+      try {
+        how.Copier(from, to, bytes => {
+          Tell(bytes);
+          return !how.Flow.Cancelled;
+        });
+        FileFacts copy = Linux.Look(to), after = Linux.Look(from);
+        if (copy.IsLink || copy.IsFolder || !copy.IsRegular || copy.Size != part.Size || !after.IsFile(part.Size, part.Modified) || !before.Id.Fits(after.Id)) throw Changed();
+        if (how.Strict && after.Changed != before.Changed && !IsCopy(from, to, new Quiet(how.Flow))) throw Changed();
+        (part.Id, part.Changed) = (after.Id, after.Changed);
+        if (!SameStreams(from, to)) {
+          if (how.Strict) throw StreamsLost();
+          how.StreamsLost?.Invoke(from);
+        }
+        part.Copied = Linux.Look(to).Modified;
+        Tell(part.Size);
+      } catch {
+        Tell(0);
+        throw;
+      }
+#endif
     }
 
-    /// <summary>Whether everything attached to one file is also attached to another. The note that something came from the internet does not count, as it is not worth giving up for.</summary>
     static bool SameStreams(string from, string to) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var wanted = Win32.Streams(from);
       wanted.RemoveAll(stream => stream.Name == Win32.ZoneStream);
       if (wanted.Count == 0) return true;
       var there = Win32.Streams(to);
       return wanted.TrueForAll(there.Contains);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var wanted = Linux.Xattrs(from);
+      if (wanted.Count == 0) return true;
+      var there = Linux.Xattrs(to);
+      return wanted.TrueForAll(there.Contains);
+#endif
     }
 
-    /// <summary>Whether programs have attached something to a file or folder, apart from the note that it came from the internet.</summary>
     public static bool HasStreams(string path) {
       try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         return Win32.Streams(path).Exists(stream => stream.Name != Win32.ZoneStream);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        return Linux.Xattrs(path).Count > 0;
+#endif
       } catch (Fail) {
         return false;
       }
@@ -284,6 +394,7 @@ namespace NeuroGrid.Core {
 
     static void CopyFolder(Tree tree, Part part, Copying how) {
       string from = tree.FromOf(part), to = tree.ToOf(part);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var facts = Win32.Look(from);
       if (facts.IsLink || !facts.IsFolder) throw Changed();
       (part.Created, part.Modified, part.Attributes, part.Id) = (facts.Created, facts.Modified, facts.Attributes, facts.Id);
@@ -301,10 +412,28 @@ namespace NeuroGrid.Core {
           break;
         }
       }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var facts = Linux.Look(from);
+      if (facts.IsLink || !facts.IsFolder) throw Changed();
+      (part.Created, part.Modified, part.Attributes, part.Id) = (facts.Created, facts.Modified, facts.Mode, facts.Id);
+      Linux.CreateFolder(to, (uint)(facts.Mode & 0x1FF) | 0x1C0 /* ensure writable during copy */);
+      part.Copied = 0;
+      foreach (var (name, _) in Linux.Xattrs(from)) {
+        try {
+          var data = Linux.ReadXattr(from, name);
+          if (data != null && !Linux.TryWriteXattr(to, name, data)) throw StreamsLost();
+        } catch (Exception error) when (!(error is Cancelled)) {
+          if (how.Strict) throw StreamsLost();
+          how.StreamsLost?.Invoke(from);
+          break;
+        }
+      }
+#endif
     }
 
     static void FinishFolder(Tree tree, Part part, bool strict) {
       var to = tree.ToOf(part);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       // Neither is worth giving up for.
       TrySetTimes(to, strict ? part.Created : 0, part.Modified);
       const uint worthy = Win32.AttributeReadOnly | Win32.AttributeHidden | Win32.AttributeSystem | 0x20 | 0x2000;
@@ -312,11 +441,21 @@ namespace NeuroGrid.Core {
       try {
         Win32.SetAttributes(to, part.Attributes & worthy);
       } catch (Fail) { }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      TrySetTimes(to, 0, part.Modified);
+      try {
+        Linux.SetMode(to, (ushort)(part.Attributes & 0x1FF));
+      } catch (Fail) { }
+#endif
     }
 
     public static void TrySetTimes(string path, long created, long modified) {
       try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Win32.SetTimes(path, created, modified);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        Linux.SetTimes(path, created, modified);
+#endif
       } catch (Fail) { }
     }
 
@@ -338,6 +477,7 @@ namespace NeuroGrid.Core {
 
     /// <summary>Creates the same link again. If it leads to something that is copied along with it, the new one leads to the copy.</summary>
     static void CopyLink(Tree tree, Part part, string final) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       string from = tree.FromOf(part), top = tree.From;
       var facts = Win32.Look(from);
       var goal = Win32.ReadLink(from);
@@ -355,6 +495,15 @@ namespace NeuroGrid.Core {
         part.Inner = full.Substring(top.Length);
         MakeLink(tree, part, final + part.Inner);
       }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      string from = tree.FromOf(part);
+      var facts = Linux.Look(from);
+      var goal = Linux.ReadLink(from);
+      if (!facts.IsLink || goal.Written == null) throw NoLink();
+      (part.From, part.Attributes, part.ForFolder, part.Id) = (goal, facts.Mode, false, facts.Id);
+      // Preserve relative symlink text verbatim under Linux.
+      MakeLink(tree, part, goal.Written);
+#endif
     }
 
     static Fail NoLink() => new Fail(Trouble.Other, () => L.T("solche Verknüpfungen lassen sich hier nicht anlegen", "such links cannot be created here"));
@@ -362,13 +511,21 @@ namespace NeuroGrid.Core {
     static void MakeLink(Tree tree, Part part, string goal) {
       var to = tree.ToOf(part);
       try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         // A junction can neither lead to another computer nor be stored on one. Windows would create it nevertheless, but broken.
         if (part.ForFolder && !Win32.IsNetwork(Paths.RootOf(goal)) && !Win32.IsNetwork(Paths.RootOf(to))) Win32.CreateJunction(to, goal);
         else Win32.CreateSymlink(to, goal, part.ForFolder);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        Linux.CreateSymlink(to, goal);
+#endif
       } catch (Fail fail) when (fail.Kind != Trouble.Conflict && fail.Kind != Trouble.Full) {
         throw NoLink();
       }
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       part.To = Win32.ReadLink(to);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      part.To = Linux.ReadLink(to);
+#endif
     }
 
     /// <summary>The copy gets another name than was thought, so links to things inside have to lead there.</summary>
@@ -383,7 +540,7 @@ namespace NeuroGrid.Core {
     }
 
     static void RestoreTime(Tree tree, Part link) {
-      var above = link.Below.Substring(0, link.Below.LastIndexOf('\\'));
+      var above = link.Below.Substring(0, link.Below.LastIndexOf(Paths.Sep));
       var folder = tree.Parts.Find(part => part.Below == above);
       if (folder != null) TrySetTimes(tree.ToOf(folder), 0, folder.Modified);
     }
@@ -394,7 +551,11 @@ namespace NeuroGrid.Core {
       Parallel.ForEach(parts, new ParallelOptions { MaxDegreeOfParallelism = FlushThreads }, (part, loop) => {
         if (part.Kind != PartKind.File || flow.Cancelled) return;
         try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           Win32.Patiently(() => Win32.Flush(tree.ToOf(part)));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+          Linux.Patiently(() => Linux.Flush(tree.ToOf(part)));
+#endif
         } catch (Fail fail) {
           Interlocked.CompareExchange(ref first, new Fail(fail.Kind, () => $"{Say.Quote(tree.FromOf(part))}: {fail.Message}", fail.Code), null);
           loop.Stop();
@@ -413,20 +574,24 @@ namespace NeuroGrid.Core {
       var path = WithFreeName(folder, name, tree.IsFolder, rule, to => {
         if (to != expected) Redirect(tree, to);
         expected = to;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Win32.Move(tree.To, to);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        Linux.Move(tree.To, to);
+#endif
       });
       if (path != null) tree.To = path;
       return path;
     }
 
-    /// <summary>
-    /// Removes a copy that is not needed after all, while the original is still there. Takes only what was made here and is still as it was made,
-    /// and folders only if they are empty then. Returns what is left of it, or null.
-    /// </summary>
     public static string Discard(Tree tree) {
       for (var i = tree.Parts.Count - 1; i >= 0; i--) Remove(tree, tree.Parts[i]);
       try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         return Win32.Exists(tree.To) ? tree.To : null;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        return Linux.Exists(tree.To) ? tree.To : null;
+#endif
       } catch (Fail) {
         return tree.To;
       }
@@ -435,6 +600,7 @@ namespace NeuroGrid.Core {
     static void Remove(Tree tree, Part part) {
       var path = tree.ToOf(part);
       try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         if (!Win32.Exists(path)) return;
         if (part.Kind == PartKind.Link && part.To != null && !part.To.Same(Win32.ReadLink(path))) return;
         Win32.Patiently(() => Win32.Delete(path, facts => {
@@ -445,6 +611,17 @@ namespace NeuroGrid.Core {
             default: return part.Copied < 0 ? !facts.IsLink && !facts.IsFolder : facts.IsFile(part.Size, part.Copied);
           }
         }));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        if (!Linux.Exists(path)) return;
+        if (part.Kind == PartKind.Link && part.To != null && !part.To.Same(Linux.ReadLink(path))) return;
+        Linux.Patiently(() => Linux.Delete(path, (facts, checkPath) => {
+          switch (part.Kind) {
+            case PartKind.Folder: return facts.IsFolder && !facts.IsLink;
+            case PartKind.Link: return facts.IsLink && (part.To == null || part.To.Same(Linux.ReadLink(checkPath)));
+            default: return part.Copied < 0 ? !facts.IsLink && !facts.IsFolder && facts.IsRegular : facts.IsFile(part.Size, part.Copied);
+          }
+        }));
+#endif
       } catch (Fail) { }
     }
 
@@ -466,6 +643,7 @@ namespace NeuroGrid.Core {
     /// </summary>
     static bool IsUnchanged(Tree tree, Part part, IFlow flow) {
       string from = tree.FromOf(part), to = tree.ToOf(part);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var facts = Win32.Look(from);
       if (!part.Id.Fits(facts.Id)) return false;
       if (part.Kind == PartKind.Link) return facts.IsLink && part.From.Same(Win32.ReadLink(from));
@@ -475,38 +653,52 @@ namespace NeuroGrid.Core {
       if (!IsCopy(from, to, new Quiet(flow))) return false;
       part.Changed = facts.Changed;
       return true;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var facts = Linux.Look(from);
+      if (!part.Id.Fits(facts.Id)) return false;
+      if (part.Kind == PartKind.Link) return facts.IsLink && part.From.Same(Linux.ReadLink(from));
+      if (part.Kind == PartKind.Folder) return facts.IsFolder && !facts.IsLink && SameAttached(from, to, flow);
+      if (!facts.IsFile(part.Size, part.Modified)) return false;
+      if (facts.Changed == part.Changed) return true;
+      if (!IsCopy(from, to, new Quiet(flow))) return false;
+      part.Changed = facts.Changed;
+      return true;
+#endif
     }
 
-    /// <summary>Whether everything in a file is also in another, byte by byte, together with what programs have attached to it.</summary>
     static bool IsCopy(string from, string to, IFlow flow) => SameContent(from, to, flow) && SameAttached(from, to, flow);
 
-    /// <summary>
-    /// The same for a file that is about to be deleted. Holding it keeps others from writing its content, but not from attaching something meanwhile,
-    /// and comparing can take minutes. So what is attached comes last, and then the drive is asked once more.
-    /// </summary>
     static bool IsStillCopy(string path, string copy, FileFacts before, IFlow flow) {
       if (!IsCopy(path, copy, flow) || !SameStreams(path, copy)) return false;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var now = Win32.Look(path);
       return now.Modified == before.Modified && now.Changed == before.Changed;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var now = Linux.Look(path);
+      // Note: `before.Changed` is pre-rename ctime when called from Delete's `still` callback;
+      // comparing `now.Modified == before.Modified` and `now.Size == before.Size` verifies content wasn't modified after copy.
+      return now.Modified == before.Modified && now.Size == before.Size && now.Dev == before.Dev && now.Ino == before.Ino;
+#endif
     }
 
-    /// <summary>Whether what programs have attached to a file or folder has arrived with it, byte by byte.</summary>
     static bool SameAttached(string from, string to, IFlow flow) =>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       SameStreams(from, to) && Win32.Streams(from).TrueForAll(stream => stream.Name == Win32.ZoneStream || SameContent(from, to, new Quiet(flow), stream.Name));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      SameStreams(from, to) && Linux.Xattrs(from).TrueForAll(x => Linux.SameXattrContent(from, to, x.Name));
+#endif
 
-    /// <summary>Where files have no numbers, only their real place tells whether one of the folders above has become a link to somewhere else.</summary>
     static bool IsElsewhere(Tree tree, Part part) {
       if (part.Id.Known) return false;
       var name = Paths.Name(tree.From);
-      var folder = part.Below.Length == 0 ? tree.Real : Paths.Join(tree.Real, name + part.Below.Substring(0, part.Below.LastIndexOf('\\')));
+      var folder = part.Below.Length == 0 ? tree.Real : Paths.Join(tree.Real, name + part.Below.Substring(0, part.Below.LastIndexOf(Paths.Sep)));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       return !Paths.Same(Win32.RealPath(Paths.Parent(tree.FromOf(part))), folder);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      return !Paths.Same(Linux.RealPath(Paths.Parent(tree.FromOf(part)) ?? "/"), folder);
+#endif
     }
 
-    /// <summary>
-    /// Removes the originals after they were copied to another drive, for good. Returns how many of them stayed, and whether that is because something has changed.
-    /// Only takes files that still are what was copied, and folders only if they are empty then. Where the drive cannot tell, each file is compared with its copy
-    /// while nobody else can write to it.
-    /// </summary>
     public static (int Left, bool Changed) RemoveOriginals(Tree tree, IFlow flow) {
       var left = 0;
       var changed = false;
@@ -517,10 +709,16 @@ namespace NeuroGrid.Core {
         try {
           var gone = false;
           if (!IsElsewhere(tree, part) && (part.Kind == PartKind.File || IsUnchanged(tree, part, flow))) {
-            // With many files in use, waiting for each of them would take forever. Removing another name of the same file, a hard link, touches this one, too.
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             Win32.Patiently(() => gone = Win32.Delete(path, facts => part.Id.Fits(facts.Id) && (part.Kind == PartKind.File
               ? facts.IsFile(part.Size, part.Modified) && (tree.IsUntouched(part, facts) || IsStillCopy(path, tree.ToOf(part), facts, new Quiet(flow)))
               : facts.IsLink == (part.Kind == PartKind.Link) && facts.IsFolder == part.ForFolder)), left < 5);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+            // IMPORTANT: checkPath is the pending-delete temp name (NOT old `path`), so reading it never gets ENOENT!
+            Linux.Patiently(() => gone = Linux.Delete(path, (facts, checkPath) => part.Id.Fits(facts.Id) && (part.Kind == PartKind.File
+              ? facts.IsFile(part.Size, part.Modified) && (tree.IsUntouched(part, facts) || IsStillCopy(checkPath, tree.ToOf(part), facts, new Quiet(flow)))
+              : facts.IsLink == (part.Kind == PartKind.Link) && facts.IsFolder == part.ForFolder)), left < 5);
+#endif
           }
           if (gone) continue;
           left++;
@@ -534,9 +732,6 @@ namespace NeuroGrid.Core {
       return (left, changed);
     }
 
-    /// <summary>
-    /// Deletes a copy for good, but only as long as the original is still there and nothing about either of them has changed. Returns whether all of it is gone.
-    /// </summary>
     public static bool RemoveCopy(Tree tree, IFlow flow) {
       var clean = true;
       for (var i = tree.Parts.Count - 1; i >= 0; i--) {
@@ -545,11 +740,17 @@ namespace NeuroGrid.Core {
         var path = tree.ToOf(part);
         flow.At(Paths.Name(path));
         try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           if (!Win32.Exists(path)) continue;
           var gone = false;
-          // Compared while nobody else can write to it.
           Win32.Patiently(() => gone = Win32.Delete(path, facts => (part.Kind == PartKind.File ? facts.IsFile(part.Size, part.Copied) : facts.IsLink == (part.Kind == PartKind.Link) && facts.IsFolder == part.ForFolder)
             && IsNeedless(tree, part, facts, flow)), clean);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+          if (!Linux.Exists(path)) continue;
+          var gone = false;
+          Linux.Patiently(() => gone = Linux.Delete(path, (facts, checkPath) => (part.Kind == PartKind.File ? facts.IsFile(part.Size, part.Copied) : facts.IsLink == (part.Kind == PartKind.Link) && facts.IsFolder == part.ForFolder)
+            && IsNeedless(tree, part, checkPath, facts, flow)), clean);
+#endif
           if (gone) flow.Step();
           else clean = false;
         } catch (Exception error) when (!(error is Cancelled)) {
@@ -559,7 +760,7 @@ namespace NeuroGrid.Core {
       return clean;
     }
 
-    /// <summary>Whether there is nothing in a part of a copy that is not in the original as well.</summary>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     static bool IsNeedless(Tree tree, Part part, FileFacts copy, IFlow flow) {
       string from = tree.FromOf(part), to = tree.ToOf(part);
       if (part.Kind == PartKind.Link) return part.To.Same(Win32.ReadLink(to)) && part.From.Same(Win32.ReadLink(from));
@@ -569,16 +770,33 @@ namespace NeuroGrid.Core {
       return original.IsFile(part.Size, part.Modified) && !original.OnlineOnly && IsStillCopy(to, from, copy, flow);
     }
 
-    /// <summary>Whether two paths lead to one and the same file or folder, perhaps because one of the folders above is a link.</summary>
     public static bool IsSameThing(string a, string b) {
       FileId x = Win32.Look(a).Id, y = Win32.Look(b).Id;
       return x.Known && y.Known ? x.Equals(y) : Paths.Same(Win32.RealPath(a), Win32.RealPath(b));
     }
 
-    /// <summary>Some programs change a file and then set its old time again, so size and time are not enough to be sure.</summary>
     static bool SameContent(string a, string b, IFlow flow, string stream = null) {
       using var one = Win32.OpenRead(a, stream);
       using var two = Win32.OpenRead(b, stream);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    static bool IsNeedless(Tree tree, Part part, string checkTo, FileFacts copy, IFlow flow) {
+      string from = tree.FromOf(part);
+      if (part.Kind == PartKind.Link) return part.To.Same(Linux.ReadLink(checkTo)) && part.From.Same(Linux.ReadLink(from));
+      if (IsSameThing(from, checkTo)) return false;
+      var original = Linux.Look(from);
+      if (part.Kind == PartKind.Folder) return original.IsFolder && !original.IsLink && SameAttached(checkTo, from, flow);
+      return original.IsFile(part.Size, part.Modified) && IsStillCopy(checkTo, from, copy, flow);
+    }
+
+    public static bool IsSameThing(string a, string b) {
+      FileId x = Linux.Look(a).Id, y = Linux.Look(b).Id;
+      return x.Known && y.Known ? x.Equals(y) : Paths.Same(Linux.RealPath(a), Linux.RealPath(b));
+    }
+
+    static bool SameContent(string a, string b, IFlow flow, string stream = null) {
+      using var one = Linux.OpenRead(a);
+      using var two = Linux.OpenRead(b);
+#endif
       byte[] left = ArrayPool<byte>.Shared.Rent(Piece), right = ArrayPool<byte>.Shared.Rent(Piece);
       try {
         for (;;) {

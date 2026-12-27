@@ -143,7 +143,7 @@ namespace NeuroGrid.Core {
 
     /// <summary>Where a path leads now. The very same string if nothing changed for it.</summary>
     public string Path(string path) =>
-      string.IsNullOrEmpty(path) ? path : itself.TryGetValue(path, out var to) ? to : Above(Paths.Parent(path), moves.ContainsKey) is string from ? moves[from].TrimEnd('\\') + "\\" + path.Substring(from.Length).TrimStart('\\') : path;
+      string.IsNullOrEmpty(path) ? path : itself.TryGetValue(path, out var to) ? to : Above(Paths.Parent(path), moves.ContainsKey) is string from ? moves[from].TrimEnd(Paths.Sep) + Paths.SepText + path.Substring(from.Length).TrimStart(Paths.Sep) : path;
 
     /// <summary>The first of a path and the folders above it that is meant. Null if none is.</summary>
     public static string Above(string path, Func<string, bool> meant) {

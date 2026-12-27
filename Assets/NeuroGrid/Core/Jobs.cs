@@ -7,15 +7,18 @@ using System.Threading.Tasks;
 namespace NeuroGrid.Core {
   /// <summary>How Jobs touches the drives. Tests replace parts of it to see what happens when something goes wrong.</summary>
   sealed class JobTools {
-    /// <summary>Gives something another path on the same volume. Fails with Conflict if there is something, and with NotSameDevice on another volume.</summary>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     public Action<string, string> Move = Win32.Move;
     public FileCopier Copy = Win32.CopyFile;
     public IBin Bin = RecycleBin.Real;
-    /// <summary>Free bytes for a folder.</summary>
     public Func<string, long> Free = folder => Win32.Space(folder).Free;
-    /// <summary>The folder for notes about unfinished copies, or null.</summary>
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    public Action<string, string> Move = Linux.Move;
+    public FileCopier Copy = Linux.CopyFile;
+    public IBin Bin = LinuxTrash.Real;
+    public Func<string, long> Free = folder => Linux.Space(folder).Free;
+#endif
     public string Home;
-    /// <summary>Called at the end, when nothing may wait for a drive any longer.</summary>
     public Action LetGo = () => { };
   }
 
@@ -35,11 +38,21 @@ namespace NeuroGrid.Core {
     sealed class Item {
       public string Path;
       public FileId Id;
-      public static Item Of(string path) => new Item { Path = path, Id = Win32.Look(path).Id };
-      /// <summary>Whether it is still what it was.</summary>
+      public static Item Of(string path) => new Item {
+        Path = path,
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+        Id = Win32.Look(path).Id,
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        Id = Linux.Look(path).Id,
+#endif
+      };
       public bool IsStill() {
         try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           var now = Win32.Look(Path).Id;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+          var now = Linux.Look(Path).Id;
+#endif
           return !Id.Known || now.Equals(Id);
         } catch (Fail) {
           return false;
@@ -165,7 +178,11 @@ namespace NeuroGrid.Core {
     }
 
     static Task<T> InBackground<T>(CancellationToken stop, Func<IFlow, T> work) => Task.Run(() => {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Win32.NoDialogs();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.NoDialogs();
+#endif
       try {
         return work(new Quiet(stop));
       } catch (Exception error) {
@@ -205,7 +222,11 @@ namespace NeuroGrid.Core {
       }
       Fail Check(string path) {
         try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           if (marks == null || marks.TryGetValue(path, out var mark) && mark.Fits(Win32.Look(path))) return null;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+          if (marks == null || marks.TryGetValue(path, out var mark) && mark.Fits(Linux.Look(path))) return null;
+#endif
         } catch (Fail fail) {
           return fail;
         }
@@ -383,7 +404,11 @@ namespace NeuroGrid.Core {
     }
 
     void Loop() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Win32.NoDialogs();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.NoDialogs();
+#endif
       // It has to tidy up at the end, so it is only called back if it is stuck.
       DiskThreads.Spare(true);
       known = DiskThreads.Mine;
@@ -506,7 +531,11 @@ namespace NeuroGrid.Core {
     /// <summary>Not even whether it is there can be told if the drive is gone.</summary>
     static string Remainder(string temp) {
       try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         return Win32.Exists(temp) ? temp : null;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        return Linux.Exists(temp) ? temp : null;
+#endif
       } catch (Fail) {
         return temp;
       }
@@ -547,7 +576,7 @@ namespace NeuroGrid.Core {
       Each(job, paths, path => path, path => {
         Guard.Source(path, real);
         // Better now than after copying all of it.
-        if (rule == ConflictRule.Skip && Win32.Exists(Paths.Join(target, Paths.Name(path)))) {
+        if (rule == ConflictRule.Skip && ExistsP(Paths.Join(target, Paths.Name(path)))) {
           job.Leave();
           return;
         }
@@ -613,7 +642,7 @@ namespace NeuroGrid.Core {
         Guard.Touchable(path);
         Guard.Source(path, real);
         if (Guard.IsThere(path, real)) throw new Fail(Trouble.Conflict, () => L.T("liegt schon hier", "is already here"));
-        if (rule == ConflictRule.Skip && Win32.Exists(Paths.Join(target, Paths.Name(path)))) {
+        if (rule == ConflictRule.Skip && ExistsP(Paths.Join(target, Paths.Name(path)))) {
           job.Leave();
           job.Next();
           return;
@@ -657,9 +686,69 @@ namespace NeuroGrid.Core {
     }
 
     /// <summary>Gives something a place in another folder of the same volume. `isFar` if it is not the same.</summary>
+    static bool ExistsP(string path) =>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      Win32.Exists(path);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.Exists(path);
+#endif
+
+    static FileFacts LookP(string path) =>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      Win32.Look(path);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.Look(path);
+#endif
+
+    static FileFacts LookThroughP(string path) =>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      Win32.LookThrough(path);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.LookThrough(path);
+#endif
+
+    static void FlushP(string path) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      Win32.Flush(path);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.Flush(path);
+#endif
+    }
+
+    static void CreateFolderP(string path) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      Win32.CreateFolder(path);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.CreateFolder(path);
+#endif
+    }
+
+    static void CreateFileP(string path) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      Win32.Create(path).Dispose();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.Create(path).Dispose();
+#endif
+    }
+
+    static bool DeleteP(string path, Func<FileFacts, bool> still) =>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      Win32.Delete(path, still);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.Delete(path, still);
+#endif
+
+    static void PatientlyP(Action attempt) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      Win32.Patiently(attempt);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.Patiently(attempt);
+#endif
+    }
+
     string MoveNear(Job job, string path, string folder, string name, ConflictRule rule, out bool isFar) {
       isFar = false;
-      var facts = Win32.Look(path);
+      var facts = LookP(path);
       (job as IFlow).At(Paths.Name(path));
       try {
         var to = Transfer.WithFreeName(folder, name, facts.IsFolder, rule, free => tools.Move(path, free));
@@ -667,7 +756,11 @@ namespace NeuroGrid.Core {
         job.Touch(Paths.Parent(path));
         job.Touch(folder);
         return to;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       } catch (Fail fail) when (fail.Code == Win32.NotSameDevice) {
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      } catch (Fail fail) when (fail.Code == Linux.NotSameDevice) {
+#endif
         isFar = true;
         return null;
       }
@@ -685,7 +778,7 @@ namespace NeuroGrid.Core {
       if (to == null) return null;
       try {
         // The new name has to be on the drive as well.
-        Win32.Flush(to);
+        FlushP(to);
       } catch (Fail) { }
       job.Touch(Paths.Parent(tree.From));
       CarryOver(tree);
@@ -728,8 +821,8 @@ namespace NeuroGrid.Core {
       if (items.Count == 0) return;
       foreach (var part in tree.Parts) {
         try {
-          if (!items.TryGetValue(Win32.Look(tree.FromOf(part)).Id, out var known)) continue;
-          var id = Win32.Look(tree.ToOf(part)).Id;
+          if (!items.TryGetValue(LookP(tree.FromOf(part)).Id, out var known)) continue;
+          var id = LookP(tree.ToOf(part)).Id;
           foreach (var item in known) item.Id = id;
         } catch (Fail) { }
       }
@@ -759,9 +852,9 @@ namespace NeuroGrid.Core {
       Guard.Target(parent);
       job.Expected(0);
       try {
-        if (isFolder) Win32.CreateFolder(path);
-        else Win32.Create(path).Dispose();
-      } catch (Fail fail) when (fail.Kind == Trouble.Conflict || Win32.Exists(path)) {
+        if (isFolder) CreateFolderP(path);
+        else CreateFileP(path);
+      } catch (Fail fail) when (fail.Kind == Trouble.Conflict || ExistsP(path)) {
         throw new Fail(Trouble.Conflict, () => L.T($"{Say.Quote(path)} gibt es hier schon", $"{Say.Quote(path)} already exists here"));
       }
       job.Achieved = true;
@@ -780,7 +873,11 @@ namespace NeuroGrid.Core {
       try {
         return capacities[root] = tools.Bin.Capacity(root);
       } catch (Exception) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         throw new Fail(Trouble.Other, () => L.T("Windows gibt gerade keine Auskunft über den Papierkorb. Versuch es gleich noch einmal", "Windows says nothing about the recycle bin at the moment. Try again in a moment"));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        throw new Fail(Trouble.Other, () => L.T("Der Papierkorb ist gerade nicht erreichbar. Versuch es gleich noch einmal", "The recycle bin cannot be reached at the moment. Try again in a moment"));
+#endif
       }
     }
 
@@ -834,7 +931,7 @@ namespace NeuroGrid.Core {
             (job as IFlow).At(Paths.Name(path));
             // Windows gives other reasons for this, or none.
             if (fail != null && fail.Kind != Trouble.Conflict && odd.TryGetValue(real, out var name)) fail = CannotTake(path, name);
-            if (fail != null || Win32.Exists(real)) {
+            if (fail != null || ExistsP(real)) {
               job.Problem(() => $"{Say.Quote(path)}: {(fail != null ? fail.Message : L.T("ließ sich nicht löschen", "could not be deleted"))}");
               return;
             }
@@ -884,7 +981,7 @@ namespace NeuroGrid.Core {
 
     /// <summary>Takes something out of the bin again. Its description goes last.</summary>
     string BringBack(Job job, RecycledItem item) {
-      if (!Win32.Exists(item.Data)) throw new Fail(Trouble.NotFound, () => L.T("ist nicht mehr im Papierkorb", "is no longer in the recycle bin"));
+      if (!ExistsP(item.Data)) throw new Fail(Trouble.NotFound, () => L.T("ist nicht mehr im Papierkorb", "is no longer in the recycle bin"));
       // Another thing may have taken the name in the bin since the list was read.
       var now = item.Info == null ? null : RecycleBin.Read(item.Info);
       if (now == null || !Paths.Same(now.Original, item.Original) || now.Deleted != item.Deleted) throw new Fail(Trouble.NotFound, () => L.T("ist nicht mehr im Papierkorb", "is no longer in the recycle bin"));
@@ -894,7 +991,7 @@ namespace NeuroGrid.Core {
       (job as IFlow).At(item.Name);
       var to = Transfer.WithFreeName(folder, item.Name, item.IsFolder, ConflictRule.Rename, free => tools.Move(item.Data, free));
       try {
-        Win32.Delete(item.Info, facts => !facts.IsFolder && !facts.IsLink);
+        DeleteP(item.Info, facts => !facts.IsFolder && !facts.IsLink);
       } catch (Fail) { }
       job.Achieved = true;
       job.Touch(folder);
@@ -902,21 +999,20 @@ namespace NeuroGrid.Core {
       return to;
     }
 
-    /// <summary>The folder something should go back to is gone and cannot be made again, as when its drive was unplugged.</summary>
     sealed class Gone : Exception {
       public override string Message => L.T("der alte Ort ist nicht erreichbar", "the old place cannot be reached");
     }
 
     internal static void MakeFolder(string folder) {
       try {
-        if (Win32.LookThrough(folder).IsFolder) return;
+        if (LookThroughP(folder).IsFolder) return;
         throw new Gone();
       } catch (Fail fail) {
         var above = Paths.Parent(folder);
         if (fail.Kind != Trouble.NotFound || above == null) throw new Gone();
         MakeFolder(above);
         try {
-          Win32.CreateFolder(folder);
+          CreateFolderP(folder);
         } catch (Fail) {
           throw new Gone();
         }
@@ -990,7 +1086,7 @@ namespace NeuroGrid.Core {
           return from;
         } catch (Fail fail) when (fail.Kind == Trouble.Conflict) { }
       }
-      return Transfer.WithFreeName(Paths.Parent(from), Paths.Name(from), Win32.Look(path).IsFolder, ConflictRule.Rename, free => tools.Move(path, free));
+      return Transfer.WithFreeName(Paths.Parent(from), Paths.Name(from), LookP(path).IsFolder, ConflictRule.Rename, free => tools.Move(path, free));
     }
 
     Change UndoTrash(Job job, TrashChange change) {
@@ -1020,8 +1116,13 @@ namespace NeuroGrid.Core {
       if (!change.Made.IsStill()) throw new Fail(Trouble.NotFound, () => $"{Say.Quote(path)}: {Replaced().Message}");
       var gone = false;
       try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         if (Win32.Streams(path).Count == 0) gone = Win32.Delete(path, facts => !facts.IsLink && facts.Size == 0);
       } catch (Fail fail) when (fail.Code == Win32.FolderNotEmpty) { }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        if (Linux.Xattrs(path).Count == 0) gone = Linux.Delete(path, facts => !facts.IsLink && facts.Size == 0);
+      } catch (Fail fail) when (fail.Code == Linux.FolderNotEmpty) { }
+#endif
       if (!gone) throw new Fail(Trouble.Conflict, () => L.T($"{Say.Quote(path)} ist nicht mehr leer und bleibt da", $"{Say.Quote(path)} is not empty any more and stays"));
       job.Achieved = true;
       job.Next();
@@ -1055,8 +1156,13 @@ namespace NeuroGrid.Core {
           }
         }
         rest.Add(copy);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         var root = Guard.VolumeRoot(Paths.Join(Win32.RealPath(Paths.Parent(path)), Paths.Name(path)), volumes);
         if (!Win32.IsNetwork(root) && Capacity(root) > 0) binned.Add(path);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        var root = Guard.VolumeRoot(Paths.Join(Linux.RealPath(Paths.Parent(path) ?? "/"), Paths.Name(path)), volumes);
+        if (!Linux.IsNetwork(root) && Capacity(root) > 0) binned.Add(path);
+#endif
       }
       job.Expect(0, rest.Count);
       var removed = new List<string>();
@@ -1151,7 +1257,7 @@ namespace NeuroGrid.Core {
       var bare = 0;
       try {
         Archives.Write(trees, temp, job, missing, _ => bare++, () => job.Enter(JobStep.Finishing));
-        to = Transfer.WithFreeName(target, name, false, ConflictRule.Rename, free => Win32.Move(temp, free));
+        to = Transfer.WithFreeName(target, name, false, ConflictRule.Rename, free => tools.Move(temp, free));
       } finally {
         if (to == null) DropFile(job, temp);
         else temps.Settled(temp);
@@ -1163,7 +1269,7 @@ namespace NeuroGrid.Core {
 
     void DropFile(Job job, string temp) {
       try {
-        if (Win32.Exists(temp)) Win32.Patiently(() => Win32.Delete(temp, facts => !facts.IsFolder && !facts.IsLink));
+        if (ExistsP(temp)) PatientlyP(() => DeleteP(temp, facts => !facts.IsFolder && !facts.IsLink));
         temps.Settled(temp);
       } catch (Fail) {
         job.Remains = true;

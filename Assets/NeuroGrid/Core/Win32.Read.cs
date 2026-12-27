@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using System;
 using System.Runtime.InteropServices;
 
@@ -138,3 +139,4 @@ namespace NeuroGrid.Core {
     }
   }
 }
+#endif

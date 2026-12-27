@@ -47,7 +47,11 @@ namespace NeuroGrid.Core {
       var list = Guard.Outermost(paths);
       target = Paths.Normalize(target);
       return Task.Run(() => {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Win32.NoDialogs();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        Linux.NoDialogs();
+#endif
         var found = new List<Conflict>();
         string real;
         try {
@@ -58,7 +62,11 @@ namespace NeuroGrid.Core {
         }
         var names = new Dictionary<string, string>(Paths.Comparer);
         var toCopy = new List<string>();
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         var root = Win32.VolumeRoot(real);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        var root = Linux.VolumeRoot(real);
+#endif
         var volumes = new Dictionary<string, string>(Paths.Comparer);
         foreach (var path in Guard.Distinct(list)) {
           if (token.IsCancellationRequested) throw Fail.Public(new Cancelled());
@@ -71,13 +79,20 @@ namespace NeuroGrid.Core {
               if (move) continue;
             } else {
               var there = Paths.Join(target, name);
-              if (Win32.Exists(there)) found.Add(new Conflict { Kind = ConflictKind.NameTaken, Path = path, Existing = there, Say = () => L.T($"{Say.Quote(path)} gibt es dort schon", $"{Say.Quote(path)} already exists there") });
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+              var exists = Win32.Exists(there);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+              var exists = Linux.Exists(there);
+#endif
+              if (exists) found.Add(new Conflict { Kind = ConflictKind.NameTaken, Path = path, Existing = there, Say = () => L.T($"{Say.Quote(path)} gibt es dort schon", $"{Say.Quote(path)} already exists there") });
               else if (names.TryGetValue(name, out var other)) found.Add(new Conflict { Kind = ConflictKind.NameTaken, Path = path, Existing = other, Say = () => L.T($"{Say.Quote(path)} ist zweimal dabei", $"{Say.Quote(path)} is among them twice") });
               names[name] = path;
             }
             if (move && Paths.Same(Guard.VolumeRoot(from, volumes), root)) continue;
             toCopy.Add(path);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             if (Win32.Look(path).OnlineOnly) found.Add(new Conflict { Kind = ConflictKind.OnlineOnly, Path = path, Say = () => L.T($"{Say.Quote(path)} liegt nur in der Cloud und wird dafür heruntergeladen", $"{Say.Quote(path)} is only in the cloud and will be downloaded for this") });
+#endif
           } catch (Fail fail) {
             found.Add(Of(fail, fail.Kind == Trouble.Conflict ? ConflictKind.IntoItself : ConflictKind.Protected, path));
           }
@@ -85,7 +100,11 @@ namespace NeuroGrid.Core {
         var bytes = Measure(toCopy, token);
         long free;
         try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           free = Win32.Space(target).Free;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+          free = Linux.Space(target).Free;
+#endif
         } catch (Fail) {
           return found;
         }
@@ -100,7 +119,11 @@ namespace NeuroGrid.Core {
     internal static Task<List<Conflict>> CheckTrash(IEnumerable<string> paths, IBin bin, CancellationToken token) {
       var list = Guard.Outermost(paths);
       return Task.Run(() => {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Win32.NoDialogs();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        Linux.NoDialogs();
+#endif
         var found = new List<Conflict>();
         var volumes = new Dictionary<string, string>(Paths.Comparer);
         var bins = new Dictionary<string, (long Capacity, List<string> Paths, long Bytes)>(Paths.Comparer);

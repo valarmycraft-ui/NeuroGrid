@@ -3,11 +3,14 @@ using System.Collections.Generic;
 using System.Text;
 
 namespace NeuroGrid.Core {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
   /// <summary>
   /// Absolute paths on drives ("C:\", "C:\a\b") and network shares ("\\server\share", "\\server\share\a").
   /// Everything except Normalize expects paths that are already normal, as all parts of NeuroGrid.Core return them.
   /// </summary>
   public static class Paths {
+    public const char Sep = '\\';
+    public const string SepText = "\\";
     const int MaxLength = 32000;
 
     /// <summary>
@@ -157,4 +160,138 @@ namespace NeuroGrid.Core {
 
     static FileTrouble Bad() => new FileTrouble(Trouble.Invalid, L.T("Dieser Pfad ist ungültig", "This path is not valid"));
   }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+  /// <summary>
+  /// Absolute POSIX paths on Linux ("/", "/home/user", "/run/media/user/drive").
+  /// Case-sensitive; backslash, colon and newline are valid characters in filenames and are never rewritten.
+  /// </summary>
+  public static class Paths {
+    public const char Sep = '/';
+    public const string SepText = "/";
+
+    public static readonly StringComparer Comparer = StringComparer.Ordinal;
+    public static readonly StringComparer Precise = StringComparer.Ordinal;
+
+    /// <summary>Brings a Linux path into normal form. Only '/' and '\0' have special meaning.</summary>
+    public static string Normalize(string path) {
+      if (string.IsNullOrEmpty(path) || path[0] != '/') throw Bad();
+      if (path.IndexOf('\0') >= 0) throw Bad();
+      var parts = new List<string>();
+      var start = 1;
+      while (start <= path.Length) {
+        var slash = path.IndexOf('/', start);
+        if (slash < 0) slash = path.Length;
+        if (slash > start) {
+          var part = path.Substring(start, slash - start);
+          if (part == "..") {
+            if (parts.Count > 0) parts.RemoveAt(parts.Count - 1);
+          } else if (part != ".") {
+            parts.Add(part);
+          }
+        }
+        if (slash == path.Length) break;
+        start = slash + 1;
+      }
+      if (parts.Count == 0) return "/";
+      var sb = new StringBuilder(path.Length);
+      foreach (var part in parts) sb.Append('/').Append(part);
+      return sb.ToString();
+    }
+
+    /// <summary>Deepest displayed Matrix Hub gate containing path. Uses cached mount table and never hits disk.</summary>
+    public static string RootOf(string path) => Linux.RootOfCached(path);
+
+    /// <summary>True for "/" and every displayed Matrix Hub gate.</summary>
+    public static bool IsRoot(string path) => Linux.IsGateCached(path);
+
+    /// <summary>The folder above, or null for a gate/root.</summary>
+    public static string Parent(string path) {
+      if (string.IsNullOrEmpty(path) || IsRoot(path)) return null;
+      var end = path.LastIndexOf('/');
+      if (end <= 0) return "/";
+      return path.Substring(0, end);
+    }
+
+    /// <summary>The last component. "/" for the filesystem root.</summary>
+    public static string Name(string path) {
+      if (string.IsNullOrEmpty(path) || path == "/") return "/";
+      var end = path.LastIndexOf('/');
+      return end < 0 ? path : path.Substring(end + 1);
+    }
+
+    public static string Join(string folder, string name) {
+      if (string.IsNullOrEmpty(folder) || folder == "/") return "/" + name;
+      return folder[folder.Length - 1] == '/' ? folder + name : folder + "/" + name;
+    }
+
+    public static bool Same(string a, string b) => string.Equals(a, b, StringComparison.Ordinal);
+
+    /// <summary>Whether something lies strictly below a folder at any depth.</summary>
+    public static bool IsInside(string path, string folder) {
+      if (path == null || string.IsNullOrEmpty(folder)) return false;
+      if (folder == "/") return path.Length > 1 && path[0] == '/';
+      var len = folder[folder.Length - 1] == '/' ? folder.Length - 1 : folder.Length;
+      return path.Length > len + 1 && path[len] == '/' && string.CompareOrdinal(path, 0, folder, 0, len) == 0;
+    }
+
+    /// <summary>Linux needs no \\?\ prefix.</summary>
+    public static string Raw(string path) => path;
+
+    /// <summary>Trims trailing separator while keeping "/" intact for the root.</summary>
+    public static string TrimRoot(string path) => string.IsNullOrEmpty(path) || path == "/" ? path : path.TrimEnd('/');
+
+    /// <summary>Natural order: numbers by value, ä next to a, case-insensitive primary, never 0 for different names.</summary>
+    public static int Compare(string a, string b) {
+      if (ReferenceEquals(a, b)) return 0;
+      if (a == null || b == null) return a == null ? -1 : 1;
+      int ia = 0, ib = 0;
+      while (ia < a.Length && ib < b.Length) {
+        if (IsAsciiDigit(a[ia]) && IsAsciiDigit(b[ib])) {
+          var startA = ia;
+          var startB = ib;
+          while (ia < a.Length && a[ia] == '0') ia++;
+          while (ib < b.Length && b[ib] == '0') ib++;
+          int digA = ia, digB = ib;
+          while (ia < a.Length && IsAsciiDigit(a[ia])) ia++;
+          while (ib < b.Length && IsAsciiDigit(b[ib])) ib++;
+          int lenA = ia - digA, lenB = ib - digB;
+          if (lenA != lenB) return lenA - lenB;
+          for (var k = 0; k < lenA; k++) {
+            var diff = a[digA + k] - b[digB + k];
+            if (diff != 0) return diff;
+          }
+          // Same numeric value: fewer leading zeros comes first (stable tie-breaker later).
+          var zDiff = (digA - startA) - (digB - startB);
+          if (zDiff != 0) continue;
+          continue;
+        }
+        var ca = FoldChar(a[ia++]);
+        var cb = FoldChar(b[ib++]);
+        if (ca != cb) return ca - cb;
+      }
+      if (ia != a.Length || ib != b.Length) return (a.Length - ia) - (b.Length - ib);
+      return string.CompareOrdinal(a, b);
+    }
+
+    static bool IsAsciiDigit(char c) => c >= '0' && c <= '9';
+
+    static char FoldChar(char c) {
+      if (c >= 'A' && c <= 'Z') return (char)(c + 32);
+      return c switch {
+        'ä' or 'Ä' or 'à' or 'À' or 'á' or 'Á' or 'â' or 'Â' or 'ã' or 'Ã' or 'å' or 'Å' => 'a',
+        'ö' or 'Ö' or 'ò' or 'Ò' or 'ó' or 'Ó' or 'ô' or 'Ô' or 'õ' or 'Õ' or 'ø' or 'Ø' => 'o',
+        'ü' or 'Ü' or 'ù' or 'Ù' or 'ú' or 'Ú' or 'û' or 'Û' => 'u',
+        'ë' or 'Ë' or 'è' or 'È' or 'é' or 'É' or 'ê' or 'Ê' => 'e',
+        'ï' or 'Ï' or 'ì' or 'Ì' or 'í' or 'Í' or 'î' or 'Î' => 'i',
+        'ß' or 'ẞ' => 's',
+        'ç' or 'Ç' => 'c',
+        'ñ' or 'Ñ' => 'n',
+        'ÿ' or 'Ÿ' or 'ý' or 'Ý' => 'y',
+        _ => char.ToLowerInvariant(c),
+      };
+    }
+
+    static FileTrouble Bad() => new FileTrouble(Trouble.Invalid, L.T("Dieser Pfad ist ungültig", "This path is not valid"));
+  }
+#endif
 }

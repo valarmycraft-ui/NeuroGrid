@@ -45,8 +45,14 @@ namespace NeuroGrid.Core {
     const double DefaultShare = 0.03;
     const string Explorer = @"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket", Policies = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
 
-    internal static readonly IBin Real = new WindowsBin();
+    internal static readonly IBin Real =
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      new WindowsBin();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      LinuxTrash.Real;
+#endif
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     sealed class WindowsBin : IBin {
       public long Capacity(string root) => RecycleBin.Capacity(root);
       public void Trash(IReadOnlyList<string> paths, Func<string, Fail> check, Func<bool> cancelled, Action<string, RecycledItem, Fail> done) => Shell.Trash(paths, check, cancelled, done);
@@ -384,5 +390,11 @@ namespace NeuroGrid.Core {
         }
       }
     }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    internal static long CapacityFrom(bool isFixed, long total, uint? maxMB, bool off) => off ? 0 : total;
+    public static Task<List<RecycledItem>> List(CancellationToken token = default) => LinuxTrash.List(token);
+    internal static bool IsOdd(string name) => false;
+    internal static RecycledItem Read(string info) => LinuxTrash.Read(info);
+#endif
   }
 }

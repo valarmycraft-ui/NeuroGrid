@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace NeuroGrid.Core {
   /// <summary>What may be changed, and where something may go. Throws Fail if not. Everything is asked for its real path, so that links and other names of the same thing do not help.</summary>
   static class Guard {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     /// <summary>The part of Windows that deletes knows no longer ones. What is inside of a folder does not matter.</summary>
     const int MaxShellPath = 260;
     /// <summary>Windows would not work without these any more, nor without anything in them.</summary>
@@ -102,16 +104,6 @@ namespace NeuroGrid.Core {
       return a.Known && a.Equals(b);
     }
 
-    public static void Space(long needed, long free) {
-      if (needed > free) throw NoSpace(needed, free);
-    }
-
-    public static Fail NoSpace(long needed, long free) => new Fail(Trouble.Full, () => L.T($"dafür reicht der Platz am Ziel nicht: {Format.Size(needed)} nötig, {Format.Size(free)} frei", $"there is not enough space at the target: {Format.Size(needed)} needed, {Format.Size(free)} free"));
-
-    /// <summary>
-    /// Makes sure that something can go into the recycle bin, apart from its size. Returns its real path. The part of Windows that deletes would leave out a dot
-    /// or space at the end, and take something else that has the name without it. `volumes` as for VolumeRoot.
-    /// </summary>
     public static string Trashable(string path, Dictionary<string, string> volumes) {
       var real = Touchable(path);
       if (Win32.IsNetwork(VolumeRoot(real, volumes))) throw new Fail(Trouble.Other, () => L.T("Netzlaufwerke haben keinen Papierkorb, und endgültig löscht NeuroGrid nichts", "network drives have no recycle bin, and NeuroGrid deletes nothing for good"));
@@ -126,6 +118,130 @@ namespace NeuroGrid.Core {
 
     public static Fail NoBin(string root) => new Fail(Trouble.Other, () => L.T($"Das Laufwerk {root.TrimEnd('\\')} hat keinen Papierkorb, und endgültig löscht NeuroGrid nichts", $"The drive {root.TrimEnd('\\')} has no recycle bin, and NeuroGrid deletes nothing for good"));
     public static Fail TooLargeForBin(string root) => new Fail(Trouble.Full, () => L.T($"zu groß für den Papierkorb von {root.TrimEnd('\\')}, und endgültig löscht NeuroGrid nichts", $"too large for the recycle bin of {root.TrimEnd('\\')}, and NeuroGrid deletes nothing for good"));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    static readonly HashSet<string> ProtectedExact = BuildProtected();
+
+    static HashSet<string> BuildProtected() {
+      var set = new HashSet<string>(StringComparer.Ordinal) {
+        "/", "/usr", "/etc", "/boot", "/efi", "/dev", "/proc", "/sys", "/run", "/var", "/opt", "/root", "/home",
+      };
+      var home = Environment.GetEnvironmentVariable("HOME") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+      if (!string.IsNullOrEmpty(home)) {
+        home = home.TrimEnd('/');
+        if (home.Length > 0) {
+          set.Add(home);
+          foreach (var sub in new[] { ".config", ".local", ".ssh", ".gnupg" }) set.Add(home + "/" + sub);
+          // XDG user dirs (Desktop, Documents, Downloads, etc.)
+          var userDirsFile = Path.Combine(home, ".config", "user-dirs.dirs");
+          try {
+            if (File.Exists(userDirsFile)) {
+              foreach (var raw in File.ReadAllLines(userDirsFile)) {
+                var line = raw.Trim();
+                if (!line.StartsWith("XDG_", StringComparison.Ordinal)) continue;
+                var eq = line.IndexOf('=');
+                if (eq < 0) continue;
+                var val = line.Substring(eq + 1).Trim().Trim('"').Replace("$HOME", home);
+                if (val.StartsWith("/", StringComparison.Ordinal)) set.Add(val.TrimEnd('/'));
+              }
+            }
+          } catch { }
+        }
+      }
+      return set;
+    }
+
+    static bool IsIn(string path, string folder) => Paths.Same(path, folder) || Paths.IsInside(path, folder);
+
+    static bool IsProtected(string path) {
+      if (ProtectedExact.Contains(path)) return true;
+      if (Linux.IsMountPoint(path, true)) return true;
+      return false;
+    }
+
+    static bool IsSystemWriteBlocked(string path) {
+      foreach (var sys in new[] { "/usr", "/etc", "/boot", "/efi", "/dev", "/proc", "/sys", "/var", "/opt", "/root" }) {
+        if (IsIn(path, sys)) return true;
+      }
+      return false;
+    }
+
+    static void CheckTouchable(string path) {
+      Linux.EnsureWriteAllowed(path);
+      if (Paths.IsRoot(path)) throw new Fail(Trouble.Invalid, () => L.T("Einhängepunkte lassen sich so nicht verändern", "mount points cannot be changed like this"));
+      if (IsProtected(path)) throw new Fail(Trouble.Denied, () => L.T("Dieser System- oder Benutzerordner ist geschützt", "This system or user folder is protected"));
+      if (Linux.HasMountInside(path, true)) throw new Fail(Trouble.Denied, () => L.T("Darin ist ein anderer Datenträger eingehängt. Dieser Ordner darf nicht verschoben, umbenannt oder gelöscht werden", "Another drive is mounted inside this folder. It cannot be moved, renamed, or deleted"));
+    }
+
+    public static string Touchable(string path) {
+      CheckTouchable(path);
+      var parent = Paths.Parent(path) ?? "/";
+      var real = Paths.Join(Linux.RealPath(parent), Paths.Name(path));
+      CheckTouchable(real);
+      var facts = Linux.Look(real);
+      if (!facts.IsLink && facts.IsFolder) CheckTouchable(Linux.RealPath(real));
+      return real;
+    }
+
+    public static string Target(string folder) {
+      Fail Gone() => new Fail(Trouble.NotFound, () => L.T($"Den Ordner {Say.Quote(folder)} gibt es nicht mehr", $"The folder {Say.Quote(folder)} no longer exists"));
+      try {
+        if (!Linux.LookThrough(folder).IsFolder) throw Gone();
+      } catch (Fail fail) when (fail.Code != 0) {
+        if (fail.Kind == Trouble.NotFound) throw Gone();
+        throw new Fail(fail.Kind, () => $"{Say.Quote(folder)}: {fail.Message}", fail.Code);
+      }
+      var real = Linux.RealPath(folder);
+      Linux.EnsureWriteAllowed(real);
+      if (IsSystemWriteBlocked(real)) throw new Fail(Trouble.Denied, () => L.T("In diesen Systemordner legt NeuroGrid nichts", "NeuroGrid puts nothing into this system folder"));
+      return real;
+    }
+
+    public static void Source(string path, string realTarget) {
+      if (Linux.HasRawBytes(path)) throw new Fail(Trouble.Invalid, () => L.T("Dieser Name enthält ungültige Bytes und darf nicht geändert werden", "This name contains invalid bytes and cannot be changed"));
+      if (Paths.IsRoot(path)) throw new Fail(Trouble.Invalid, () => L.T("Einhängepunkte lassen sich so nicht kopieren", "mount points cannot be copied like this"));
+      var facts = Linux.Look(path);
+      if (facts.IsLink || !facts.IsFolder) return;
+      if (IsIn(realTarget, Linux.RealPath(path)) || IsAbove(facts.Id, realTarget)) throw new Fail(Trouble.Conflict, () => L.T("ein Ordner passt nicht in sich selbst", "a folder does not fit into itself"));
+    }
+
+    static FileId IdOf(string path) {
+      try {
+        return Linux.Look(path).Id;
+      } catch (Fail) {
+        return default;
+      }
+    }
+
+    static bool IsAbove(FileId id, string folder) {
+      if (!id.Known) return false;
+      for (; folder != null; folder = Paths.Parent(folder)) if (IdOf(folder).Equals(id)) return true;
+      return false;
+    }
+
+    public static string VolumeRoot(string real, Dictionary<string, string> known) {
+      if (Paths.IsRoot(real) || Linux.Look(real).IsLink) return Linux.VolumeRoot(real);
+      var folder = Paths.Parent(real) ?? "/";
+      return known.TryGetValue(folder, out var root) ? root : known[folder] = Linux.VolumeRoot(folder);
+    }
+
+    public static bool IsThere(string path, string realTarget) {
+      var folder = Linux.RealPath(Paths.Parent(path) ?? "/");
+      if (Paths.Same(folder, realTarget)) return true;
+      FileId a = Linux.Look(folder).Id, b = Linux.Look(realTarget).Id;
+      return a.Known && a.Equals(b);
+    }
+
+    public static string Trashable(string path, Dictionary<string, string> volumes) => Touchable(path);
+
+    public static Fail NoBin(string root) => new Fail(Trouble.Other, () => L.T($"Für {Paths.TrimRoot(root)} gibt es keinen Papierkorb, und endgültig löscht NeuroGrid nichts", $"There is no recycle bin for {Paths.TrimRoot(root)}, and NeuroGrid deletes nothing for good"));
+    public static Fail TooLargeForBin(string root) => new Fail(Trouble.Full, () => L.T($"zu groß für den Papierkorb von {Paths.TrimRoot(root)}, und endgültig löscht NeuroGrid nichts", $"too large for the recycle bin of {Paths.TrimRoot(root)}, and NeuroGrid deletes nothing for good"));
+#endif
+
+    public static void Space(long needed, long free) {
+      if (needed > free) throw NoSpace(needed, free);
+    }
+
+    public static Fail NoSpace(long needed, long free) => new Fail(Trouble.Full, () => L.T($"dafür reicht der Platz am Ziel nicht: {Format.Size(needed)} nötig, {Format.Size(free)} frei", $"there is not enough space at the target: {Format.Size(needed)} needed, {Format.Size(free)} free"));
 
     /// <summary>
     /// Normal paths, without doubles and without what is inside of something else in the list. Does not touch the drive, so what differs only in upper and

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace NeuroGrid.Core {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
   /// <summary>
   /// The threads that may have to wait for a drive. A computer in the network that is switched off keeps them for 20 seconds and longer, and the program could
   /// not end before that. At the end they are called back.
@@ -111,4 +112,46 @@ namespace NeuroGrid.Core {
     [DllImport("kernel32")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("kernel32", SetLastError = true)] static extern int CancelSynchronousIo(IntPtr thread);
   }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+  /// <summary>
+  /// Tracks background threads on Linux so the app never waits forever on shutdown.
+  /// Background threads (IsBackground = true) do not keep the Linux process alive.
+  /// </summary>
+  static class DiskThreads {
+    internal sealed class Known {
+      public int Spared;
+      public volatile int Beats;
+      public volatile bool Gone;
+    }
+
+    [ThreadStatic] static Known mine;
+    static bool ending;
+
+    public static Known Mine => mine;
+
+    public static void Enter() {
+      if (mine == null) mine = new Known();
+    }
+
+    public static void Leave() {
+      if (mine != null) mine.Gone = true;
+      mine = null;
+    }
+
+    public static void Beat() {
+      if (mine != null) mine.Beats++;
+    }
+
+    public static void Spare(bool spare) {
+      Enter();
+      lock (mine) mine.Spared += spare ? 1 : -1;
+    }
+
+    public static void LetGo() => ending = true;
+    public static void CallBack(Known known) { }
+    public static void GiveUp(Known known) { }
+    internal static void Stay() => ending = false;
+    internal static bool Ending => ending;
+  }
+#endif
 }

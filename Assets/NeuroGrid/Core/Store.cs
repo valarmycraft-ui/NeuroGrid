@@ -18,7 +18,15 @@ namespace NeuroGrid.Core {
     public static string DefaultFolder {
       get {
         var folder = Environment.GetEnvironmentVariable("NEUROGRID_DATA");
-        return Path.GetFullPath(string.IsNullOrEmpty(folder) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeuroGrid") : folder);
+        if (!string.IsNullOrEmpty(folder)) return Path.GetFullPath(folder);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+        return Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NeuroGrid"));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        var xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        if (!string.IsNullOrEmpty(xdg)) return Path.GetFullPath(Path.Combine(xdg, "NeuroGrid"));
+        var home = Environment.GetEnvironmentVariable("HOME") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return Path.GetFullPath(Path.Combine(home, ".config", "NeuroGrid"));
+#endif
       }
     }
 
@@ -45,7 +53,11 @@ namespace NeuroGrid.Core {
       memoryFile = new StoreFile(Path.Combine(Folder, "memory.json"));
       var saved = settingsFile.Read();
       Settings = Settings.FromJson(saved);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       if (saved == null) Settings.English = !Win32.SpeaksGerman;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      if (saved == null) Settings.English = !Linux.SpeaksGerman;
+#endif
       Fresh = saved == null && settingsFile.Failure == null;
       Memory = new Memory(() => {
         Interlocked.Exchange(ref memoryLeft, 1);
@@ -158,9 +170,15 @@ namespace NeuroGrid.Core {
           file.Write(bytes, 0, bytes.Length);
           file.Flush(true);
         }
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         if (damaged && File.Exists(path)) Win32.Replace(path, path + ".defekt");
         damaged = false;
         Win32.Replace(fresh, path);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        if (damaged && File.Exists(path)) Linux.ReplaceOwnFile(path, path + ".defekt");
+        damaged = false;
+        Linux.ReplaceOwnFile(fresh, path);
+#endif
         Failure = null;
         return true;
       } catch (Exception error) {

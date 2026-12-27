@@ -11,6 +11,8 @@ namespace NeuroGrid.Core {
     /// <summary>Lies only in the cloud. Reading it would download it.</summary>
     public bool OnlineOnly;
     public bool Hidden;
+    /// <summary>True on Linux when filename bytes are not valid UTF-8. Display is safe, but mutations are blocked.</summary>
+    public bool Lossy;
     /// <summary>Bytes. -1 for folders and where it is unknown.</summary>
     public long Size = -1;
     /// <summary>UTC. Default if unknown.</summary>

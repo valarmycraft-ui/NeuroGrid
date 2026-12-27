@@ -67,6 +67,7 @@ namespace NeuroGrid.Core {
       }
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     sealed class Folder {
       public string Path;
       /// <summary>What Windows calls it in its reports, which differs behind links and for short names.</summary>
@@ -428,5 +429,276 @@ namespace NeuroGrid.Core {
         lookAt = Disk.Now + pause;
       }
     }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    sealed class Folder {
+      public string Path;
+      public bool Polled;
+      public int Place;
+      public long? Time;
+      public long Looked;
+      public bool Prepared, Changed, Replaced;
+      public long Due, Told = long.MinValue / 2;
+      public int Gap = Drive.Settle;
+      public int Wd = -1, ParentWd = -1;
+      public readonly TaskCompletionSource<bool> Ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    internal sealed unsafe class Drive {
+      public const int Settle = 250;
+      const int MaxGap = 5000, LookTime = 3000, LookTimeDrives = 2000, MaxPause = 30_000, BufferSize = 64 * 1024;
+      const long Gone = -1;
+      const uint WatchMask = 0x00000002U /* IN_MODIFY */ | 0x00000004U /* IN_ATTRIB */ | 0x00000008U /* IN_CLOSE_WRITE */ |
+        0x00000040U /* IN_MOVED_FROM */ | 0x00000080U /* IN_MOVED_TO */ | 0x00000100U /* IN_CREATE */ |
+        0x00000200U /* IN_DELETE */ | 0x00000400U /* IN_DELETE_SELF */ | 0x00000800U /* IN_MOVE_SELF */ |
+        0x00002000U /* IN_UNMOUNT */ | 0x01000000U /* IN_ONLYDIR */ | 0x02000000U /* IN_DONT_FOLLOW */;
+      const int IN_NONBLOCK = 0x00800, IN_CLOEXEC = 0x80000;
+      const short POLLIN = 0x001;
+
+      [StructLayout(LayoutKind.Sequential)]
+      struct PollFd {
+        public int Fd;
+        public short Events;
+        public short Revents;
+      }
+
+      [DllImport(Linux.LibC, SetLastError = true)] static extern int inotify_init1(int flags);
+      [DllImport(Linux.LibC, SetLastError = true)] static extern int inotify_add_watch(int fd, byte* pathname, uint mask);
+      [DllImport(Linux.LibC, SetLastError = true)] static extern int inotify_rm_watch(int fd, int wd);
+      [DllImport(Linux.LibC, SetLastError = true)] static extern long read(int fd, byte* buf, nuint count);
+      [DllImport(Linux.LibC, SetLastError = true)] static extern long write(int fd, byte* buf, nuint count);
+      [DllImport(Linux.LibC, SetLastError = true)] static extern int pipe2(int* pipefd, int flags);
+      [DllImport(Linux.LibC, SetLastError = true)] static extern int poll(PollFd* fds, nuint nfds, int timeout);
+
+      readonly FolderWatch owner;
+      readonly string root;
+      readonly Dictionary<string, Folder> folders = new Dictionary<string, Folder>(Paths.Comparer);
+      readonly Dictionary<int, List<Folder>> byWd = new Dictionary<int, List<Folder>>();
+      readonly Dictionary<int, string> wdPath = new Dictionary<int, string>();
+      volatile bool closed;
+      volatile bool dirty;
+      int inotifyFd = -1, wakeRead = -1, wakeWrite = -1;
+      long lookAt;
+      int pause;
+
+      public Drive(FolderWatch owner, string root) {
+        this.owner = owner;
+        this.root = root;
+        pause = root.Length == 0 ? LookTimeDrives : LookTime;
+        lookAt = Disk.Now + pause;
+        var fds = stackalloc int[2];
+        if (pipe2(fds, Linux.O_NONBLOCK | Linux.O_CLOEXEC) == 0) {
+          wakeRead = fds[0];
+          wakeWrite = fds[1];
+        }
+        if (owner != null) Disk.Start("Watch " + root, Run);
+      }
+
+      public void Show(List<string> paths, List<Task> waiting) {
+        lock (folders) {
+          foreach (var gone in folders.Keys.Except(paths, Paths.Comparer).ToList()) folders.Remove(gone);
+          for (var i = 0; i < paths.Count; i++) {
+            if (!folders.TryGetValue(paths[i], out var folder)) folders[paths[i]] = folder = new Folder { Path = paths[i] };
+            folder.Place = i;
+            if (!folder.Prepared) waiting.Add(folder.Ready.Task);
+          }
+          dirty = true;
+        }
+        Wake();
+      }
+
+      public void Close() {
+        closed = true;
+        Wake();
+      }
+
+      void Wake() {
+        if (wakeWrite < 0) return;
+        byte b = 1;
+        write(wakeWrite, &b, 1);
+      }
+
+      void DrainWake() {
+        if (wakeRead < 0) return;
+        var buf = stackalloc byte[64];
+        while (read(wakeRead, buf, 64) > 0) { }
+      }
+
+      void Run() {
+        var net = root.Length > 0 && Linux.IsNetwork(root);
+        if (root.Length > 0 && !net) inotifyFd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        var buf = new byte[BufferSize];
+        var pfds = stackalloc PollFd[2];
+
+        while (!closed) {
+          if (dirty) SyncWatches();
+          if (Disk.Now >= lookAt) Look();
+          Tell();
+          if (closed) break;
+
+          var wait = Rest();
+          var n = 0;
+          if (wakeRead >= 0) pfds[n++] = new PollFd { Fd = wakeRead, Events = POLLIN };
+          if (inotifyFd >= 0) pfds[n++] = new PollFd { Fd = inotifyFd, Events = POLLIN };
+          if (n == 0) {
+            Thread.Sleep(Math.Min(wait == Timeout.Infinite ? 250 : wait, 250));
+            continue;
+          }
+          var ready = poll(pfds, (nuint)n, wait == Timeout.Infinite ? -1 : wait);
+          if (ready > 0) {
+            for (var i = 0; i < n; i++) {
+              if ((pfds[i].Revents & POLLIN) == 0) continue;
+              if (pfds[i].Fd == wakeRead) DrainWake();
+              else if (pfds[i].Fd == inotifyFd) ReadEvents(buf);
+            }
+          }
+        }
+        CloseWatches();
+        if (inotifyFd >= 0) { Linux.close(inotifyFd); inotifyFd = -1; }
+        if (wakeRead >= 0) { Linux.close(wakeRead); wakeRead = -1; }
+        if (wakeWrite >= 0) { Linux.close(wakeWrite); wakeWrite = -1; }
+      }
+
+      void CloseWatches() {
+        if (inotifyFd < 0) return;
+        foreach (var wd in byWd.Keys) inotify_rm_watch(inotifyFd, wd);
+        byWd.Clear();
+        wdPath.Clear();
+      }
+
+      void SyncWatches() {
+        List<Folder> snapshot;
+        lock (folders) {
+          dirty = false;
+          snapshot = folders.Values.OrderBy(f => f.Place).ToList();
+        }
+        CloseWatches();
+        foreach (var folder in snapshot) {
+          if (closed) return;
+          if (folder.Path.Length == 0 || inotifyFd < 0) {
+            folder.Polled = true;
+          } else {
+            var bytes = Linux.ToBytesZ(folder.Path);
+            int wd;
+            fixed (byte* p = bytes) wd = inotify_add_watch(inotifyFd, p, WatchMask);
+            if (wd >= 0) {
+              folder.Wd = wd;
+              folder.Polled = false;
+              if (!byWd.TryGetValue(wd, out var list)) byWd[wd] = list = new List<Folder>();
+              list.Add(folder);
+              wdPath[wd] = folder.Path;
+            } else {
+              folder.Wd = -1;
+              folder.Polled = true;
+            }
+          }
+          Compare(folder);
+          folder.Prepared = true;
+          folder.Ready.TrySetResult(true);
+        }
+      }
+
+      void ReadEvents(byte[] buf) {
+        fixed (byte* p = buf) {
+          for (;;) {
+            var got = read(inotifyFd, p, (nuint)buf.Length);
+            if (got <= 0) break;
+            var offset = 0;
+            while (offset + 16 <= got) {
+              var wd = *(int*)(p + offset);
+              var mask = *(uint*)(p + offset + 4);
+              var len = *(uint*)(p + offset + 12);
+              offset += 16 + (int)len;
+              if ((mask & 0x00004000U /* IN_Q_OVERFLOW */) != 0) {
+                Overflow();
+                continue;
+              }
+              if (!byWd.TryGetValue(wd, out var list)) continue;
+              var replaced = (mask & (0x00000400U /* IN_DELETE_SELF */ | 0x00000800U /* IN_MOVE_SELF */ | 0x00002000U /* IN_UNMOUNT */)) != 0;
+              lock (folders) {
+                foreach (var f in list) {
+                  if (replaced) f.Replaced = true;
+                  Mark(f);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      void Overflow() {
+        lock (folders) foreach (var f in folders.Values) Mark(f);
+      }
+
+      int Rest() {
+        var next = long.MaxValue;
+        lock (folders) {
+          foreach (var f in folders.Values) {
+            if (f.Changed) next = Math.Min(next, f.Due);
+            if (f.Polled || inotifyFd < 0) next = Math.Min(next, lookAt);
+          }
+        }
+        return next == long.MaxValue ? Timeout.Infinite : (int)Math.Max(0, Math.Min(next - Disk.Now, MaxPause));
+      }
+
+      static void Mark(Folder folder) {
+        if (folder.Changed) return;
+        folder.Changed = true;
+        folder.Due = Math.Max(Disk.Now + Settle, folder.Told + folder.Gap);
+      }
+
+      void Tell() {
+        List<(string Path, bool Replaced)> due = null;
+        var now = Disk.Now;
+        lock (folders) {
+          foreach (var folder in folders.Values) {
+            if (!folder.Changed || folder.Due > now) continue;
+            (due ??= new List<(string, bool)>()).Add((folder.Path, folder.Replaced));
+            folder.Gap = now - folder.Told < folder.Gap * 2 + Settle ? Math.Min(MaxGap, folder.Gap * 2) : Settle;
+            folder.Told = now;
+            folder.Changed = folder.Replaced = false;
+          }
+        }
+        if (due == null) return;
+        foreach (var (path, replaced) in due) {
+          if (closed) return;
+          if (replaced) owner.Replaced?.Invoke(path);
+          owner.Changed?.Invoke(path);
+        }
+      }
+
+      void Compare(Folder folder) {
+        var time = Modified(folder.Path);
+        if (time == null) return;
+        lock (folders) {
+          if (folder.Time != null && folder.Time != time) Mark(folder);
+          folder.Time = time;
+        }
+      }
+
+      static long? Modified(string path) {
+        if (path.Length == 0) {
+          var mounts = Linux.ReadMounts(true);
+          var gates = Linux.ComputeGates(mounts);
+          var hash = 14695981039346656037UL;
+          foreach (var g in gates) foreach (var c in g) hash = unchecked((hash ^ c) * 1099511628211UL);
+          return unchecked((long)hash);
+        }
+        if (Linux.StatxAt(Linux.AT_FDCWD, path, 0, out var stx) != 0) {
+          return Linux.Kind(Linux.Errno) == Trouble.NotFound ? Gone : (long?)null;
+        }
+        return Linux.ToNs(stx.Mtime);
+      }
+
+      void Look() {
+        List<Folder> due;
+        lock (folders) due = folders.Values.Where(f => f.Polled || inotifyFd < 0).ToList();
+        foreach (var f in due) {
+          if (closed) return;
+          Compare(f);
+        }
+        lookAt = Disk.Now + pause;
+      }
+    }
+#endif
   }
 }

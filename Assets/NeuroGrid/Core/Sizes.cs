@@ -288,7 +288,14 @@ namespace NeuroGrid.Core {
           var prefix = Paths.Join(visited.Path, "");
           while (reader.Next()) {
             if (!reader.IsFolder) visited.Bytes += reader.Size;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+            else if (!reader.IsLink) {
+              var sub = prefix + reader.Name.ToString();
+              if (!Linux.ShouldSkipInWalk(sub, start)) (visited.Folders ??= new List<string>()).Add(sub);
+            }
+#else
             else if (!reader.IsLink) (visited.Folders ??= new List<string>()).Add(prefix + reader.Name.ToString());
+#endif
           }
           visited.Complete = reader.Error == 0;
         }

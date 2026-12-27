@@ -142,7 +142,14 @@ namespace NeuroGrid.Core {
           count++;
           if (reader.Hidden && !Query.Hidden) continue;
           // Links are found, but not followed.
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+          if (reader.IsFolder && !reader.IsLink) {
+            var sub = start + reader.Name.ToString();
+            if (!Linux.ShouldSkipInWalk(sub, folder)) below.Add(sub);
+          }
+#else
           if (reader.IsFolder && !reader.IsLink) below.Add(start + reader.Name.ToString());
+#endif
           if (Fits(reader, test)) found.Add(reader.Entry(start));
           if (found.Count >= Query.Limit || found.Count > 0 && unchecked(Environment.TickCount - since) > PassTime) Pass();
         }

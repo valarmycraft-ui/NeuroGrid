@@ -10,7 +10,11 @@ namespace NeuroGrid.Core {
     long size, modified;
 
     internal static Mark Of(string path) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var facts = Win32.Look(path);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var facts = Linux.Look(path);
+#endif
       return new Mark { Path = path, IsFolder = facts.IsFolder, id = facts.Id, size = facts.Size, modified = facts.Modified };
     }
 

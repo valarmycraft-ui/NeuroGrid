@@ -50,7 +50,11 @@ namespace NeuroGrid.Core {
     public static Task<string> Text(string path, CancellationToken stop = default) =>
       ShellThreads.Run(path, "text", Patience, stop, () => {
         if (Readable(path) == null) return null;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         var bytes = Win32.ReadStart(path, TextBytes);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        var bytes = Linux.ReadStart(path, TextBytes);
+#endif
         return DecodeText(bytes, bytes.Length == TextBytes);
       });
 
@@ -70,10 +74,18 @@ namespace NeuroGrid.Core {
         return await ShellThreads.Run(path, "picture", Patience, stop, () => {
           var entry = Readable(path);
           if (entry == null || !icon && Kinds.Of(entry) == FileKind.Picture && entry.Size > MaxImageBytes) return null;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           var bytes = Win32.ShellImage(path, Math.Max(16, Math.Min(MaxPixels, pixels)), icon, out var width, out var height);
           if (bytes == null) return null;
           ToRgba(bytes);
           return new Picture(width, height, bytes);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+          if (icon) return null;
+          var kind = Kinds.Of(entry);
+          if (kind != FileKind.Picture && kind != FileKind.Film && kind != FileKind.Pdf) return null;
+          var bytes = Linux.RenderPreviewRgba(path, kind, Math.Max(16, Math.Min(MaxPixels, pixels)), out var width, out var height, stop);
+          return bytes == null ? null : new Picture(width, height, bytes);
+#endif
         }).ConfigureAwait(false);
       } catch (FileTrouble trouble) when (trouble.Kind != Trouble.Cancelled) {
         return null;
@@ -94,10 +106,18 @@ namespace NeuroGrid.Core {
       return list;
     }
 
-    /// <summary>Whether opening it may run a program or change something, so that the user has to confirm first. Quick, does not touch the file.</summary>
+    /// <summary>Whether opening it may run a program or change something, so that the user has to confirm first.</summary>
     public static bool IsRisky(string path) {
       var extension = Kinds.Extension(Paths.Name(path));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       return extension != "" && (runsCode.Contains(extension) || Win32.AssocIsDangerous("." + extension) != 0);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      if (extension != "" && (extension.Equals("desktop", StringComparison.OrdinalIgnoreCase) ||
+          extension.Equals("run", StringComparison.OrdinalIgnoreCase) ||
+          extension.Equals("appimage", StringComparison.OrdinalIgnoreCase) ||
+          runsCode.Contains(extension))) return true;
+      return Linux.IsRiskyFile(path);
+#endif
     }
 
     /// <summary>
@@ -112,7 +132,11 @@ namespace NeuroGrid.Core {
           path = Disk.Look(path).Path;
           var log = Environment.GetEnvironmentVariable("NEUROGRID_OPEN");
           if (string.IsNullOrEmpty(log)) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             var error = Win32.Execute(path);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+            var error = Linux.Execute(path);
+#endif
             if (error != 0) throw Refused(error);
           } else if (Path.IsPathRooted(log)) {
             File.AppendAllText(log, path + "\n");
@@ -129,11 +153,19 @@ namespace NeuroGrid.Core {
       return done.Task;
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     private static FileTrouble Refused(int error) => error == 1155
       ? new FileTrouble(Trouble.Other, L.T("Windows kennt kein Programm für diese Datei", "Windows has no program for this file"))
       : error == Win32.InvalidName ? new FileTrouble(Trouble.Invalid, L.T("Windows hält diese Datei wegen ihres Namens für eine andere. Benenne sie erst um", "Windows takes this file for another one because of its name. Rename it first"))
       : error == 1223 ? new FileTrouble(Trouble.Cancelled, L.T("Abgebrochen", "Cancelled"))
       : new FileTrouble(Win32.Kind(error), L.T($"Windows konnte die Datei nicht öffnen (Fehler {error})", $"Windows could not open the file (error {error})"));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    private static FileTrouble Refused(int error) => error == Linux.ENOENT
+      ? new FileTrouble(Trouble.Other, L.T("Kein Programm für diese Datei gefunden", "No program found for this file"))
+      : error == Linux.EINVAL ? new FileTrouble(Trouble.Invalid, L.T("Dieser Dateipfad lässt sich nicht öffnen", "This file path cannot be opened"))
+      : error == Linux.ECANCELED ? new FileTrouble(Trouble.Cancelled, L.T("Abgebrochen", "Cancelled"))
+      : new FileTrouble(Linux.Kind(error), L.T($"Die Datei konnte nicht geöffnet werden (Fehler {error})", $"Could not open the file (error {error})"));
+#endif
 
     /// <summary>The text of a file, or null if it is something else. `cut` tells that the file goes on, so that the end may be half a character.</summary>
     internal static string DecodeText(byte[] bytes, bool cut) {
@@ -188,6 +220,7 @@ namespace NeuroGrid.Core {
       }
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     /// <summary>As Windows calls it, which often names the program. If Windows speaks another language, only for types that are not known here.</summary>
     private static string TypeOf(Entry entry) => (Win32.SpeaksAlike ? "" : Kinds.Name(entry)) is var own && own != "" ? own : Win32.TypeName(entry.Name, entry.IsFolder);
 
@@ -258,6 +291,31 @@ namespace NeuroGrid.Core {
       }
       return list;
     }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    private static List<(string, string)> Facts(string path) {
+      var entry = Disk.Look(path);
+      var facts = Linux.Look(path);
+      var list = new List<(string, string)>();
+      void Add(string name, string value) {
+        if (!string.IsNullOrEmpty(value)) list.Add((name, value));
+      }
+      Add(L.T("Name", "Name"), entry.Name);
+      Add(L.T("Art", "Type"), Paths.IsRoot(path) ? L.T("Datenträger", "Volume") : entry.IsLink ? L.T("Verknüpfung", "Link") + (entry.IsFolder ? L.T(" zu einem Ordner", " to a folder") : L.T(" zu einer Datei", " to a file")) : Linux.TypeName(entry));
+      Add(L.T("Ort", "Location"), Paths.Parent(path));
+      if (!entry.IsFolder && entry.Size >= 0) Add(L.T("Größe", "Size"), entry.Size < 1024 ? $"{Format.Number(entry.Size)} Bytes" : $"{Format.Size(entry.Size)} ({Format.Number(entry.Size)} Bytes)");
+      Add(L.T("Geändert", "Modified"), Format.Date(entry.Modified));
+      Add(L.T("Erstellt", "Created"), Format.Date(entry.Created));
+      Add(L.T("Rechte", "Permissions"), Linux.ModeString(facts.Mode));
+      if (entry.Lossy) Add(L.T("Hinweis", "Note"), L.T("Ungültige UTF-8-Bytes im Namen (Änderungen gesperrt)", "Invalid UTF-8 bytes in name (changes locked)"));
+      return list;
+    }
+
+    private static List<(string, string)> Details(string path) {
+      var entry = Readable(path);
+      if (entry == null) return new List<(string, string)>();
+      return Linux.ProbeDetails(path, Kinds.Of(entry), CancellationToken.None);
+    }
+#endif
   }
 
   /// <summary>
@@ -311,6 +369,7 @@ namespace NeuroGrid.Core {
     /// <summary>A thread that can use the Shell.</summary>
     public static void Start(string name, Action work) {
       var thread = new Thread(() => {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Win32.NoDialogs();
         // Single-threaded, and without the old way of talking between windows.
         var ready = Win32.CoInitializeEx(IntPtr.Zero, 2 | 4) >= 0;
@@ -320,8 +379,18 @@ namespace NeuroGrid.Core {
           if (ready) Win32.CoUninitialize();
           DiskThreads.Leave();
         }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        Linux.NoDialogs();
+        try {
+          work();
+        } finally {
+          DiskThreads.Leave();
+        }
+#endif
       }) { IsBackground = true, Name = "NeuroGrid " + name };
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       thread.SetApartmentState(ApartmentState.STA);
+#endif
       thread.Start();
     }
 

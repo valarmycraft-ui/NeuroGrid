@@ -238,7 +238,9 @@ namespace NeuroGrid.Core {
     [DllImport(LibC, SetLastError = true)] public static extern long pwrite(int fd, byte* buf, nuint count, long offset);
     [DllImport(LibC, SetLastError = true)] public static extern long lseek(int fd, long offset, int whence);
 
+    [DllImport(LibC)] static extern int* __errno_location();
     public static int Errno => Marshal.GetLastWin32Error();
+    public static void ClearErrno() => *__errno_location() = 0;
 
     public static void NoDialogs() => DiskThreads.Enter();
 

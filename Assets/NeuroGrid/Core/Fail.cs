@@ -16,11 +16,16 @@ namespace NeuroGrid.Core {
     public Fail(Trouble kind, Func<string> text, int code = 0) => (Kind, this.text, Code) = (kind, text, code);
 
     public static Fail Of(int error) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var kind = error == Win32.FileTooLarge ? Trouble.Full : error == Win32.NotSameDevice ? Trouble.Other : Win32.Kind(error);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var kind = error == Linux.FileTooLarge ? Trouble.Full : error == Linux.NotSameDevice ? Trouble.Other : Linux.Kind(error);
+#endif
       return new Fail(kind, () => Explain(kind, error), error);
     }
 
     static string Explain(Trouble kind, int error) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       switch (error) {
         case Win32.FileTooLarge: return Say.TooLargeForFat();
         case 206: return L.T("der Pfad wird zu lang", "the path gets too long");
@@ -30,6 +35,17 @@ namespace NeuroGrid.Core {
         case 23: case 1117: case 483: return L.T("das Laufwerk hat einen Lesefehler gemeldet", "the drive reported a read error");
         case 19: return L.T("das Laufwerk ist schreibgeschützt", "the drive is write-protected");
       }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      switch (error) {
+        case Linux.EFBIG: return Say.TooLargeForFat();
+        case Linux.ENAMETOOLONG: return L.T("der Name oder Pfad wird zu lang", "the name or path gets too long");
+        case Linux.ENOTEMPTY: return L.T("der Ordner ist nicht leer", "the folder is not empty");
+        case Linux.EROFS: return L.T("der Datenträger ist schreibgeschützt", "the drive is write-only/read-only");
+        case Linux.EIO: case Linux.EREMOTEIO: return L.T("der Datenträger hat einen Ein-/Ausgabefehler gemeldet", "the drive reported an I/O error");
+        case Linux.ELOOP: return L.T("Verknüpfungsschleife", "symbolic link loop");
+        case Linux.ESTALE: return L.T("der entfernte Verweis ist veraltet", "the stale remote handle is no longer valid");
+      }
+#endif
       switch (kind) {
         case Trouble.Denied: return L.T("kein Zugriff, oder ein Programm benutzt es gerade", "no access, or a program is using it");
         case Trouble.InUse: return L.T("ein Programm benutzt es gerade", "a program is using it");
@@ -57,7 +73,9 @@ namespace NeuroGrid.Core {
         case Fail fail: return fail.Kind;
         case FileTrouble trouble: return trouble.Kind;
         case Cancelled _: case OperationCanceledException _: return Trouble.Cancelled;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         case System.IO.IOException io when (io.HResult & 0xffff0000) == unchecked((int)0x80070000): return Win32.Kind(io.HResult & 0xffff);
+#endif
         default: return Trouble.Other;
       }
     }

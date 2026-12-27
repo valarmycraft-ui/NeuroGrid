@@ -54,6 +54,7 @@ namespace NeuroGrid.Core {
     public static Task<ArchiveListing> Read(string path, CancellationToken token = default) {
       path = Paths.Normalize(path);
       return Task.Run(() => {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Win32.NoDialogs();
         try {
           if (Win32.LookThrough(path).OnlineOnly) throw new Fail(Trouble.Unreachable, () => L.T("Dieses Archiv liegt nur in der Cloud", "This archive is only in the cloud"));
@@ -62,6 +63,15 @@ namespace NeuroGrid.Core {
         } catch (Exception error) {
           throw Fail.Public(error);
         }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        Linux.NoDialogs();
+        try {
+          using var file = Linux.OpenRead(path);
+          return ReadListing(file, path, token);
+        } catch (Exception error) {
+          throw Fail.Public(error);
+        }
+#endif
       });
     }
 
@@ -158,11 +168,20 @@ namespace NeuroGrid.Core {
           text = Encoding.UTF8.GetString(bytes, data + 5, length - 5);
         }
       }
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       text = (text ?? Text(name, (flags & 0x800) != 0)).Replace('\\', '/');
       int system = bytes[at + 5], type = (int)(U32(bytes, at + 38) >> 28);
       // Unix and macOS write there what kind of file it is.
       if (system == 3 || system == 19) entry.IsLink = type == 10;
       else entry.IsLink = (U32(bytes, at + 38) & Win32.AttributeReparse) != 0;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      int system = bytes[at + 5], type = (int)(U32(bytes, at + 38) >> 28);
+      text = text ?? Text(name, (flags & 0x800) != 0);
+      // Only convert Windows archive separators; keep POSIX backslashes literal.
+      if (system == 0) text = text.Replace('\\', '/');
+      if (system == 3 || system == 19) entry.IsLink = type == 10;
+      else entry.IsLink = (U32(bytes, at + 38) & 0x400U) != 0;
+#endif
       entry.IsFolder = text.EndsWith("/", StringComparison.Ordinal);
       entry.Path = entry.IsFolder ? text.Substring(0, text.Length - 1) : text;
       return entry;
@@ -175,7 +194,11 @@ namespace NeuroGrid.Core {
       try {
         return isUtf8 ? Encoding.UTF8.GetString(name) : Strict.GetString(name);
       } catch (ArgumentException) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         return Win32.OldText(name);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        return Linux.OldText(name);
+#endif
       }
     }
 
@@ -218,7 +241,11 @@ namespace NeuroGrid.Core {
     /// and may refuse. What cannot be unpacked is left out and noted.
     /// </summary>
     internal static void Extract(string path, string temp, Tree tree, IFlow flow, List<Func<string>> skipped, Action<long, int> ready) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       using var file = Win32.OpenRead(path);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      using var file = Linux.OpenRead(path);
+#endif
       using var watch = new CancellationTokenSource();
       var listing = ReadListing(file, path, watch.Token);
       if (listing.Unsafe != null) throw new Fail(listing.Unsafe.Kind, () => $"{Say.Quote(path)}: {listing.Problem}");
@@ -265,7 +292,7 @@ namespace NeuroGrid.Core {
       foreach (var name in entry.Path.Split('/')) {
         if (name == "" || name == ".") continue;
         if (Names.Problem(name) != "") return () => Names.Problem(name);
-        below += "\\" + name;
+        below += Paths.SepText + name;
       }
       return below == "" && !entry.IsFolder ? Damaged : null;
     }
@@ -273,11 +300,15 @@ namespace NeuroGrid.Core {
     static Func<string> MakeFolder(Tree tree, Dictionary<string, Part> made, string below, DateTime modified = default) {
       if (!made.TryGetValue(below, out var part)) {
         if (below != "") {
-          var problem = MakeFolder(tree, made, below.Substring(0, below.LastIndexOf('\\')));
+          var problem = MakeFolder(tree, made, below.Substring(0, below.LastIndexOf(Paths.Sep)));
           if (problem != null) return problem;
         }
         part = new Part { Below = below, Kind = PartKind.Folder, ForFolder = true, Copied = 0 };
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Win32.CreateFolder(tree.ToOf(part));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        Linux.CreateFolder(tree.ToOf(part));
+#endif
         tree.Parts.Add(part);
         made[below] = part;
       }
@@ -286,19 +317,28 @@ namespace NeuroGrid.Core {
       return null;
     }
 
-    static long FileTime(DateTime time) => time.Year < 1601 ? 0 : time.ToFileTimeUtc();
+    static long FileTime(DateTime time) =>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      time.Year < 1601 ? 0 : time.ToFileTimeUtc();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.FromDateTime(time);
+#endif
 
     static Func<string> Unpack(ZipArchiveEntry source, ArchiveEntry entry, Tree tree, Dictionary<string, Part> made, string below, byte[] zone, IFlow flow) {
       if (made.ContainsKey(below)) return Twice;
       if (source.Length != entry.Size || source.CompressedLength != entry.Packed) return Damaged;
-      var problem = MakeFolder(tree, made, below.Substring(0, below.LastIndexOf('\\')));
+      var problem = MakeFolder(tree, made, below.Substring(0, below.LastIndexOf(Paths.Sep)));
       if (problem != null) return problem;
       var part = new Part { Below = below, Kind = PartKind.File, Size = entry.Size };
       var path = tree.ToOf(part);
       long written = 0;
       try {
         using (var input = source.Open())
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         using (var output = Win32.Create(path)) {
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        using (var output = Linux.Create(path)) {
+#endif
           tree.Parts.Add(part);
           made[below] = part;
           var check = Crc32.Start;
@@ -313,18 +353,30 @@ namespace NeuroGrid.Core {
         }
         if (zone != null) {
           try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             using var note = Win32.CreateStream(path, Win32.ZoneStream);
             note.Write(zone, 0, zone.Length);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+            Linux.TryWriteXattr(path, Linux.ZoneStream, zone);
+#endif
           } catch (Fail) { }
         }
         Transfer.TrySetTimes(path, 0, FileTime(entry.Modified));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         part.Copied = part.Modified = Win32.Look(path).Modified;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        part.Copied = part.Modified = Linux.Look(path).Modified;
+#endif
         return null;
       } catch (Exception error) when (!(error is Cancelled)) {
         flow.Bytes(-written);
         if (made.Remove(below)) {
           tree.Parts.Remove(part);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           Win32.Patiently(() => Win32.Delete(path, facts => !facts.IsFolder && !facts.IsLink));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+          Linux.Patiently(() => Linux.Delete(path, facts => !facts.IsFolder && !facts.IsLink));
+#endif
         }
         throw;
       }
@@ -333,11 +385,15 @@ namespace NeuroGrid.Core {
     /// <summary>Where Windows notes that an archive came from the internet. Then everything in it did as well.</summary>
     static byte[] ReadZone(string path) {
       try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         using var note = Win32.OpenRead(path, Win32.ZoneStream);
         var bytes = new byte[(int)Math.Min(note.Length, 1 << 16)];
         var count = note.Read(bytes, 0, bytes.Length);
         Array.Resize(ref bytes, count);
         return bytes;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        return Linux.ReadXattr(path, Linux.ZoneStream);
+#endif
       } catch (Exception error) when (error is Fail || error is IOException) {
         return null;
       }
@@ -353,7 +409,11 @@ namespace NeuroGrid.Core {
     /// </summary>
     internal static void Write(List<Tree> trees, string path, IFlow flow, List<Func<string>> skipped, Action<string> streamsLost, Action finishing) {
       var expected = new List<(long Size, uint Crc)>();
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       using (var file = Win32.Create(path))
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      using (var file = Linux.Create(path))
+#endif
       using (var archive = new ZipArchive(file, ZipArchiveMode.Create, false, Encoding.UTF8)) {
         var tops = new HashSet<string>(Paths.Comparer);
         foreach (var tree in trees) {
@@ -365,7 +425,13 @@ namespace NeuroGrid.Core {
             flow.At(Paths.Name(from));
             if (part.Kind == PartKind.Link) Transfer.Skip(skipped, from, new Fail(Trouble.Other, () => L.T("Verknüpfungen werden nicht mitgepackt", "links are not packed")));
             else {
-              var entry = Pack(archive, from, part, top + part.Below.Replace('\\', '/'), flow, skipped);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+              var entryName = top + part.Below.Replace('\\', '/');
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+              // Keep backslashes in Linux filenames verbatim (do NOT convert '\\' to '/').
+              var entryName = top + part.Below;
+#endif
+              var entry = Pack(archive, from, part, entryName, flow, skipped);
               expected.Add(entry);
               if (entry.Size >= 0 && Transfer.HasStreams(from)) streamsLost(from);
             }
@@ -376,8 +442,13 @@ namespace NeuroGrid.Core {
       }
       if (expected.Count == 0) throw new Fail(Trouble.Other, skipped[0]);
       finishing();
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Win32.Flush(path);
       using var written = Win32.OpenRead(path);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      Linux.Flush(path);
+      using var written = Linux.OpenRead(path);
+#endif
       using var watch = new CancellationTokenSource();
       var entries = ReadDirectory(written, watch.Token);
       var good = entries.Count == expected.Count;
@@ -390,16 +461,26 @@ namespace NeuroGrid.Core {
       Stream source = null;
       FileFacts facts;
       try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         facts = Win32.Look(from);
         if (facts.IsLink || facts.IsFolder != (part.Kind == PartKind.Folder)) throw Transfer.Changed();
         if (!facts.IsFolder) source = Win32.OpenRead(from);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        facts = Linux.Look(from);
+        if (facts.IsLink || facts.IsFolder != (part.Kind == PartKind.Folder)) throw Transfer.Changed();
+        if (!facts.IsFolder) source = Linux.OpenRead(from);
+#endif
       } catch (Fail fail) {
         Transfer.Skip(skipped, from, fail);
         return (-1, 0);
       }
       using (source) {
         var entry = archive.CreateEntry(source == null ? name + "/" : name);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         var time = Win32.Time(facts.Modified).ToLocalTime();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        var time = Linux.ToDateTime(facts.Modified).ToLocalTime();
+#endif
         entry.LastWriteTime = time < First ? First : time > Last ? Last : time;
         if (source == null) return (0, 0);
         long size = 0;
@@ -411,7 +492,11 @@ namespace NeuroGrid.Core {
             flow.Bytes(count);
           });
         }
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         if (size != facts.Size || !Win32.Look(from).IsFile(facts.Size, facts.Modified)) Transfer.Skip(skipped, from, Transfer.Changed());
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        if (size != facts.Size || !Linux.Look(from).IsFile(facts.Size, facts.Modified)) Transfer.Skip(skipped, from, Transfer.Changed());
+#endif
         return (size, Crc32.End(check));
       }
     }

@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 
 namespace NeuroGrid.Core {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
   /// <summary>
   /// Reads the entries of a folder one after the other, without memory for each of them. Blocks, so only for background threads.
   /// Can be opened again for the next folder. What it says about an entry is valid until the next call of Next.
@@ -100,4 +101,119 @@ namespace NeuroGrid.Core {
 
     bool IsDots() => data.Name[0] == '.' && (data.Name[1] == '\0' || data.Name[1] == '.' && data.Name[2] == '\0');
   }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+  /// <summary>
+  /// Reads entries of a Linux directory via opendir/readdir/statx(dirfd, ..., AT_SYMLINK_NOFOLLOW).
+  /// Preserves invalid UTF-8 bytes losslessly and flags them via Lossy.
+  /// </summary>
+  sealed unsafe class FolderReader : IDisposable {
+    IntPtr dir = IntPtr.Zero;
+    int fd = -1;
+    string currentName = "";
+    bool currentLossy;
+    Linux.Statx stx;
+    bool hasStatx;
+    byte dType;
+
+    public int Error { get; private set; }
+    public bool Lossy => currentLossy;
+
+    public bool Open(string folder) {
+      Dispose();
+      var bytes = Linux.ToBytesZ(folder);
+      fixed (byte* p = bytes) dir = Linux.opendir(p);
+      if (dir == IntPtr.Zero) {
+        Error = Linux.Errno;
+        return false;
+      }
+      fd = Linux.dirfd(dir);
+      Error = 0;
+      return true;
+    }
+
+    /// <summary>Opens a directory relative to an already-open dirfd without following symlinks (safe recursive walk).</summary>
+    public bool OpenAt(int parentFd, string name) {
+      Dispose();
+      var bytes = Linux.ToBytesZ(name);
+      int subFd;
+      fixed (byte* p = bytes) subFd = Linux.openat(parentFd, p, Linux.O_RDONLY | Linux.O_DIRECTORY | Linux.O_NOFOLLOW | Linux.O_CLOEXEC, 0);
+      if (subFd < 0) {
+        Error = Linux.Errno;
+        return false;
+      }
+      dir = Linux.fdopendir(subFd);
+      if (dir == IntPtr.Zero) {
+        Error = Linux.Errno;
+        Linux.close(subFd);
+        return false;
+      }
+      fd = Linux.dirfd(dir);
+      Error = 0;
+      return true;
+    }
+
+    public int DirFd => fd;
+
+    public bool Next() {
+      if (dir == IntPtr.Zero) return false;
+      for (;;) {
+        // Clear errno before readdir so EOF can be distinguished from error.
+        Linux.ClearErrno();
+        var ent = Linux.readdir(dir);
+        if (ent == null) {
+          var err = Linux.Errno;
+          Error = err;
+          Dispose();
+          return false;
+        }
+        // Verified offsets on Linux x86_64 glibc: d_ino(0..7), d_off(8..15), d_reclen(16..17), d_type(18), d_name(19..).
+        var reclen = *(ushort*)(ent + 16);
+        dType = *(ent + 18);
+        var namePtr = ent + 19;
+        var maxLen = reclen > 19 ? reclen - 19 : 256;
+        var len = 0;
+        while (len < maxLen && namePtr[len] != 0) len++;
+        if (len == 1 && namePtr[0] == '.') continue;
+        if (len == 2 && namePtr[0] == '.' && namePtr[1] == '.') continue;
+
+        currentName = Linux.FromBytes(namePtr, len, out currentLossy);
+        fixed (Linux.Statx* s = &stx) {
+          hasStatx = Linux.statx(fd, namePtr, Linux.AT_SYMLINK_NOFOLLOW, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, s) == 0;
+        }
+        return true;
+      }
+    }
+
+    public ReadOnlySpan<char> Name => currentName.AsSpan();
+    public bool IsLink => hasStatx ? (stx.Mode & Linux.S_IFMT) == Linux.S_IFLNK : dType == Linux.DT_LNK;
+    public bool IsFolder => hasStatx ? (stx.Mode & Linux.S_IFMT) == Linux.S_IFDIR : dType == Linux.DT_DIR;
+    public bool IsSpecial => hasStatx && (stx.Mode & Linux.S_IFMT) != Linux.S_IFREG && (stx.Mode & Linux.S_IFMT) != Linux.S_IFDIR && (stx.Mode & Linux.S_IFMT) != Linux.S_IFLNK;
+    public bool Hidden => Linux.IsHiddenName(currentName);
+    public long Size => !hasStatx || IsFolder || IsLink || IsSpecial ? 0 : (long)stx.Size;
+    public DateTime Modified => hasStatx ? Linux.ToDateTime(stx.Mtime) : default;
+    public long ModifiedTime => hasStatx ? Linux.ToNs(stx.Mtime) : 0;
+
+    public Entry Entry(string start) {
+      var name = currentName;
+      return new Entry {
+        Path = start + name,
+        Name = name,
+        IsFolder = IsFolder,
+        IsLink = IsLink,
+        OnlineOnly = false,
+        Hidden = Hidden,
+        Lossy = currentLossy,
+        Size = IsFolder || IsLink || IsSpecial ? -1 : Size,
+        Modified = Modified,
+        Created = hasStatx ? Linux.ToDateTime(stx.Btime) : default,
+      };
+    }
+
+    public void Dispose() {
+      if (dir != IntPtr.Zero) Linux.closedir(dir);
+      dir = IntPtr.Zero;
+      fd = -1;
+    }
+  }
+#endif
 }
