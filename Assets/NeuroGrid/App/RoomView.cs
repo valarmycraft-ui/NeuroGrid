@@ -68,11 +68,19 @@ namespace NeuroGrid.App {
     /// font, and is looked at like any other.
     /// </summary>
     void Rehearse() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Entry File(string name, bool folder) => new Entry { Path = "C:\\" + name, Name = name, IsFolder = folder, Size = folder ? -1 : 1, Modified = DateTime.UtcNow };
       var files = new Entry[Gallery.FilesPerShelf * (RoomPlan.MostShelves + 1)];
       for (var i = 0; i < files.Length; i++) files[i] = File($"{(char)('A' + i % 26)} {i:000}.txt", false);
       var folder = File("A日", true);
       Show(Gallery.Build(new Listing { Path = "C:\\", Folders = new[] { folder }, Files = files }, new View()), 0, 0, false);
+#else
+      Entry File(string name, bool folder) => new Entry { Path = "/" + name, Name = name, IsFolder = folder, Size = folder ? -1 : 1, Modified = DateTime.UtcNow };
+      var files = new Entry[Gallery.FilesPerShelf * (RoomPlan.MostShelves + 1)];
+      for (var i = 0; i < files.Length; i++) files[i] = File($"{(char)('A' + i % 26)} {i:000}.txt", false);
+      var folder = File("A日", true);
+      Show(Gallery.Build(new Listing { Path = "/", Folders = new[] { folder }, Files = files }, new View()), 0, 0, false);
+#endif
       (Ng.Crates as Crates)?.Update(0);
       CrateText.Pack(CrateText.About(folder, new CrateInsight { Glimpse = new Glimpse { Files = 1 } }, false), 20);
       RoomText.About(files[0]);

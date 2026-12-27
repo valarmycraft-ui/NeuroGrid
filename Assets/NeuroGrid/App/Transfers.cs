@@ -334,7 +334,11 @@ namespace NeuroGrid.App {
         return;
       }
       var items = goes.Select(entry => new BagItem(entry, Intent.Move, default)).ToList();
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var lines = new List<string> { What(items), From(items), L.T("Nach: Windows-Papierkorb. Von dort lässt es sich wiederherstellen.", "To: Windows recycle bin. It can be restored from there.") };
+#else
+      var lines = new List<string> { What(items), From(items), L.T("Nach: Papierkorb. Von dort lässt es sich wiederherstellen.", "To: Recycle bin. It can be restored from there.") };
+#endif
       if (stays.Count > 0) lines.Add(L.T("Bleibt, wo es ist: ", "Stays where it is: ") + List(found.Where(one => one.Blocks).ToList()) + ".");
       Ng.Sound?.Play(Cue.Ask);
       Ng.Dialogs?.Ask(
@@ -511,6 +515,7 @@ namespace NeuroGrid.App {
     }
 
     /// <summary>The name of a folder in quotes, or the drive.</summary>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     public static string Place(string folder) => Paths.IsRoot(folder) ? folder.TrimEnd('\\') : Name(Paths.Name(folder));
 
     /// <summary>Keeps the host and as many folders at the end as there is room for.</summary>
@@ -526,5 +531,24 @@ namespace NeuroGrid.App {
       if (tail.Length > longest) tail = "\\…" + tail.Substring(tail.Length - longest);
       return root + (root.Length + tail.Length < path.Length ? "\\…" : "") + tail;
     }
+#else
+    public static string Place(string folder) => Paths.IsRoot(folder) ? (folder == "/" ? "/" : folder.TrimEnd('/')) : Name(Paths.Name(folder));
+
+    /// <summary>Keeps the gate and as many folders at the end as there is room for.</summary>
+    public static string Short(string path, int longest = 46) {
+      if (path.Length <= longest) return path;
+      var rawRoot = Paths.RootOf(path);
+      var root = rawRoot == "/" ? "" : rawRoot.TrimEnd('/');
+      var tail = "";
+      foreach (var part in path.Substring(root.Length).Split('/').Reverse()) {
+        if (part == "") continue;
+        if (tail != "" && root.Length + tail.Length + part.Length + 3 > longest) break;
+        tail = "/" + part + tail;
+      }
+      if (tail == "") return rawRoot;
+      if (tail.Length > longest) tail = "/…" + tail.Substring(tail.Length - longest);
+      return root + (root.Length + tail.Length < path.Length ? "/…" : "") + tail;
+    }
+#endif
   }
 }

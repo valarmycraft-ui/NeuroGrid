@@ -100,7 +100,9 @@ namespace NeuroGrid.App {
       (second.ShownIf, second.Share) = (() => hub.SecondWords != null, 0.8f);
       var tools = board.Body.Row(0.05f);
       tools.Button(Icon.Refresh, () => L.T("Neu suchen", "Look again"), () => hub.Refresh(true));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       tools.Button(Icon.Share, () => L.T("Netzwerkordner", "Network folder"), hub.AskShare);
+#endif
       tools.Button(Icon.Power, () => "Jack Out", hub.JackOut).Tint = Look.Red;
       var more = board.Body.Row(0.05f);
       more.ShownIf = () => hub.Pages > 1 || Pages > 1;
@@ -158,7 +160,7 @@ namespace NeuroGrid.App {
     /// <summary>The last `count` folders something is in.</summary>
     static string Within(string path, int count) {
       var folders = "";
-      for (var parent = Paths.Parent(path); parent != null && count > 0; parent = Paths.Parent(parent), count--) folders = folders == "" ? Paths.Name(parent) : Paths.Name(parent).TrimEnd('\\') + "\\" + folders;
+      for (var parent = Paths.Parent(path); parent != null && count > 0; parent = Paths.Parent(parent), count--) folders = folders == "" ? Paths.Name(parent) : Paths.Name(parent).TrimEnd(Paths.Sep) + Paths.SepText + folders;
       return folders;
     }
 

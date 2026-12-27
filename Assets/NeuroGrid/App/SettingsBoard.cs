@@ -67,17 +67,23 @@ namespace NeuroGrid.App {
       program.Button(Icon.Sort, () => L.T("Eigene Ansichten der Räume vergessen", "Forget the views of single rooms"), AskViews);
       program.Button(Icon.Reset, () => L.T("Einstellungen auf Vorgabe setzen", "Set everything back to default"), AskReset).Grave = true;
       program.Line();
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var state = program.Text(() => Xr.Reason, Ui.Small, Look.Quiet);
       state.Lines = 3;
       state.ShownIf = () => Xr.Reason.Length > 0;
       var glasses = program.Button(Icon.Eye, () => L.T("Brille suchen", "Look for a headset"), () => Main.Run(Xr.Retry()));
       (glasses.ShownIf, glasses.EnabledIf) = (() => Ng.Rig.Desktop, () => Xr.State != XrState.Starting && !Simulation.Active);
+#endif
       Say(program, () => $"NeuroGrid {Application.version}  ·  " + L.T("Gespeichert in ", "Kept in ") + Ng.Store.Folder);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Xr.Changed += board.Reread;
+#endif
     }
 
     public void Dispose() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Xr.Changed -= board.Reread;
+#endif
       board.Dispose();
     }
 

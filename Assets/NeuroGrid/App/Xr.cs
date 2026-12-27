@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -298,3 +299,43 @@ namespace NeuroGrid.App {
     static extern int RegGetValueW(UIntPtr key, string path, string name, int types, IntPtr type, StringBuilder text, ref int size);
   }
 }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace NeuroGrid.App {
+  public enum XrState { Off, Starting, Running, NoHeadset, NoAnswer, Lost }
+
+  /// <summary>Linux stub: OpenXR has no native Linux library in Unity's OpenXR plugin, so NeuroGrid runs desktop-only.</summary>
+  public static class Xr {
+    public static XrState State => XrState.Off;
+    public static event Action Changed { add { } remove { } }
+    public static string Runtime => "";
+    public static string Reason => "";
+    internal static bool WantsDesktop => true;
+    internal static bool EyeLevel => false;
+    public static bool Supported => false;
+
+    public static IEnumerator Begin() {
+      yield break;
+    }
+
+    public static IEnumerator Retry() {
+      yield break;
+    }
+
+    internal static List<string> Order(string direct, string windows, bool steamRuns, bool insist) => new List<string>();
+
+    internal static void Pace(RigMode mode) {
+      var wanted = !Application.isFocused && !Simulation.Active ? 30
+        : Mathf.Clamp((int)Math.Round(Screen.currentResolution.refreshRateRatio.value), 60, 144);
+      if (Application.targetFrameRate != wanted) Application.targetFrameRate = wanted;
+    }
+
+    public static void Leave() { }
+    internal static void Close() { }
+  }
+}
+#endif

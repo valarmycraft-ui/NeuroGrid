@@ -186,7 +186,11 @@ namespace NeuroGrid.App {
       hovered = null;
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     static string NameOf(string path) => path == "" ? "Matrix Hub" : Paths.IsRoot(path) ? path.TrimEnd('\\') : Paths.Name(path);
+#else
+    static string NameOf(string path) => path == "" ? "Matrix Hub" : Paths.IsRoot(path) ? (path == "/" ? "/" : path.TrimEnd('/')) : Paths.Name(path);
+#endif
 
     void Build() {
       stale = false;
@@ -309,7 +313,11 @@ namespace NeuroGrid.App {
       }));
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     static Icon IconOf(string path) => !Paths.IsRoot(path) ? Icon.FolderOpen : path[0] == '\\' ? Icon.Share : Icon.Drive;
+#else
+    static Icon IconOf(string path) => !Paths.IsRoot(path) ? Icon.FolderOpen : Icon.Drive;
+#endif
 
     Node Put(Kind kind, string path, Func<string> name, Icon icon, Vector3 at, float size) {
       var box = Box.Crate(at, Quaternion.identity, CrateShape.Closed(size));

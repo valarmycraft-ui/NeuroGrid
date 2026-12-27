@@ -100,7 +100,11 @@ namespace NeuroGrid.App {
 
       board.Body.Add(new Label(() => summary, Ui.Small, Look.Quiet, Side.Middle));
       var row = board.Body.Row();
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       row.Add(new Button(Icon.Program, () => L.T("In Windows öffnen", "Open in Windows"), () => InspectTools.OpenOutside(entry)) { Share = 1.5f, ShownIf = () => entry is { IsFolder: false } && !Recycled });
+#else
+      row.Add(new Button(Icon.Program, () => L.T("Im Programm öffnen", "Open in app"), () => InspectTools.OpenOutside(entry)) { Share = 1.5f, ShownIf = () => entry is { IsFolder: false } && !Recycled });
+#endif
       row.Add(new Button(Icon.Enter, () => L.T("Betreten", "Enter"), () => Ng.Rooms?.Enter(entry.Path)) { ShownIf = () => entry is { IsFolder: true } && !Recycled });
       row.Add(new Button(Icon.Archive, () => L.T("Archiv öffnen", "Open archive"), () => Ng.Archive?.Open(entry)) { Share = 1.3f, ShownIf = () => !Recycled && Compressor.IsZip(entry) });
       row.Add(new Button(Icon.Pin, () => Here ? L.T("Zeigen", "Show") : L.T("Hingehen", "Go there"), () => {
@@ -282,7 +286,12 @@ namespace NeuroGrid.App {
           return;
         }
         Say(() => Compressor.IsZip(wanted) && !Recycled ? L.T("„Archiv öffnen“ zeigt, was darin ist.", "“Open archive” shows what is in it.") : kind is FileKind.Picture or FileKind.Pdf
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           ? L.T("Windows kann hiervon kein Bild zeigen: Die Datei ist beschädigt oder das Format unbekannt.", "Windows cannot show a picture of this: the file is damaged or its format unknown.")
+#else
+          ? (kind == FileKind.Pdf ? L.T("Keine PDF-Vorschau verfügbar (pdftoppm/ffmpeg prüfen oder Datei beschädigt).", "No PDF preview available (check pdftoppm/ffmpeg or damaged file).")
+            : L.T("Hiervon lässt sich kein Bild zeigen (ffmpeg prüfen oder Datei beschädigt).", "Cannot show a picture of this (check ffmpeg or damaged file)."))
+#endif
           : L.T("Keine Vorschau für diesen Dateityp", "No preview for this type of file"));
         var symbol = await Previews.Icon(wanted.Path, 128, token);
         if (mine == turn && symbol != null) await Put(symbol, true, mine);
@@ -313,7 +322,11 @@ namespace NeuroGrid.App {
       if (mine != turn) return true;
       sharper = Math.Max(found.Width, found.Height) >= FirstPixels - 1;
       var isPdf = Kinds.Of(wanted) == FileKind.Pdf;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Say(() => isPdf ? L.T("Erste Seite. Zum Weiterlesen in Windows öffnen.", "First page. Open it in Windows to read on.") : "");
+#else
+      Say(() => isPdf ? L.T("Erste Seite. Zum Weiterlesen im Programm öffnen.", "First page. Open it in an app to read on.") : "");
+#endif
       return true;
     }
 

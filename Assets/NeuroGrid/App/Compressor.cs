@@ -121,7 +121,11 @@ namespace NeuroGrid.App {
         inspect.Open(archive, null, board);
         Close();
       }) { ShownIf = () => archive != null, Share = 1.1f });
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       row.Add(new Button(Icon.Program, () => L.T("In Windows öffnen", "Open in Windows"), () => InspectTools.OpenOutside(archive)) { ShownIf = () => problem != null && archive != null, Share = 1.2f });
+#else
+      row.Add(new Button(Icon.Program, () => L.T("Im Programm öffnen", "Open in app"), () => InspectTools.OpenOutside(archive)) { ShownIf = () => problem != null && archive != null, Share = 1.2f });
+#endif
     }
 
     static string NameOf(string path) => Paths.IsRoot(path) ? path : Paths.Name(path);
@@ -158,7 +162,11 @@ namespace NeuroGrid.App {
       (archive, listing, here, problem, done, reading, secret) = (wanted, null, null, null, null, false, 0);
       target = Paths.Parent(wanted.Path);
       list.Count = 0;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       if (!IsZip(wanted)) problem = () => L.T("NeuroGrid öffnet nur ZIP-Archive. Dieses hier öffnet vielleicht ein Windows-Programm.", "NeuroGrid only opens ZIP archives. A Windows program may open this one.");
+#else
+      if (!IsZip(wanted)) problem = () => L.T("NeuroGrid öffnet nur ZIP-Archive. Dieses hier öffnet vielleicht ein anderes Programm.", "NeuroGrid only opens ZIP archives. Another program may open this one.");
+#endif
       else _ = Read();
       board.Reread();
       if ((Ng.Inspect as Inspect)?.Showing(wanted) is { } before) {

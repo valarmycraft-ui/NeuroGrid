@@ -1,7 +1,9 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.XR;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using UnityEngine.XR.OpenXR.Input;
+#endif
 
 namespace NeuroGrid.App {
   public enum HandButton { Trigger, Squeeze, StickClick, Primary, Secondary, Menu }
@@ -95,7 +97,9 @@ namespace NeuroGrid.App {
 
     /// <summary>Lets the controller shake. Both from 0 to 1 and in seconds: 0.2 for 0.02 s is a gentle click, 0.7 for 0.1 s a strong one.</summary>
     public void Buzz(float strength, float seconds) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       if (haptic != null) OpenXRInput.SendHapticImpulse(haptic, strength, seconds, Left ? XRController.leftHand : XRController.rightHand);
+#endif
     }
 
     internal void Take(in HandInput input) {

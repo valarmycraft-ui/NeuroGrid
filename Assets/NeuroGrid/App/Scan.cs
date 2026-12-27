@@ -244,9 +244,15 @@ namespace NeuroGrid.App {
     internal static string TypedPath(string text) {
       text = text.Trim();
       if (text.Length > 1 && text[0] == '"' && text[text.Length - 1] == '"') text = text.Substring(1, text.Length - 2);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       if (text.StartsWith("%")) text = Environment.ExpandEnvironmentVariables(text);
       if (Regex.IsMatch(text, "^[a-zA-Z]:$")) return text + "\\";
       return Regex.IsMatch(text, @"^([a-zA-Z]:[\\/]|\\\\[^\\])") ? text : null;
+#else
+      if (text == "~") return Environment.GetEnvironmentVariable("HOME") ?? "/";
+      if (text.StartsWith("~/", StringComparison.Ordinal)) return (Environment.GetEnvironmentVariable("HOME") ?? "").TrimEnd('/') + text.Substring(1);
+      return text.StartsWith("/", StringComparison.Ordinal) ? text : null;
+#endif
     }
 
     void Take(string typed) {
@@ -427,7 +433,7 @@ namespace NeuroGrid.App {
       var date = hit.Modified == default ? "" : "   ·   " + Format.Date(hit.Modified);
       if (roots is { Count: 1 }) {
         if (Paths.Same(folder, roots[0])) return L.T("direkt hier", "right here") + date;
-        if (Paths.IsInside(folder, roots[0])) return folder.Substring(roots[0].TrimEnd('\\').Length + 1) + date;
+        if (Paths.IsInside(folder, roots[0])) return folder.Substring(roots[0] == "/" ? 1 : roots[0].TrimEnd(Paths.Sep).Length + 1) + date;
       }
       return folder + date;
     }

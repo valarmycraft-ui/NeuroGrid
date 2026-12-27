@@ -274,6 +274,7 @@ namespace NeuroGrid.App {
     /// <summary>The two ends of the path: the host, and the folder on it.</summary>
     (string, string) Ends(bool from) {
       if (job == null) return from ? (L.T("Quelle", "Source"), "") : (L.T("Ziel", "Target"), "");
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var bin = (L.T("Papierkorb", "Recycle bin"), "Windows");
       if (from && job.Kind == JobKind.Restore || !from && job.Kind == JobKind.Trash) return bin;
       if (job.Kind == JobKind.Undo) return from ? (L.T("Jetzt", "Now"), "") : (L.T("Vorher", "Before"), "");
@@ -282,6 +283,16 @@ namespace NeuroGrid.App {
       var rest = folder.Substring(Math.Min(folder.Length, root.Length));
       // The end of a path tells more than its beginning.
       return (root, rest == "" ? "\\" : FlowText.Short(folder, 34).Substring(root.Length));
+#else
+      var bin = (L.T("Papierkorb", "Recycle bin"), "System");
+      if (from && job.Kind == JobKind.Restore || !from && job.Kind == JobKind.Trash) return bin;
+      if (job.Kind == JobKind.Undo) return from ? (L.T("Jetzt", "Now"), "") : (L.T("Vorher", "Before"), "");
+      var folder = from || job.Target == null ? Paths.Parent(job.Sources[0]) ?? job.Sources[0] : job.Target;
+      var rawRoot = Paths.RootOf(folder);
+      var root = rawRoot == "/" ? "/" : rawRoot.TrimEnd('/');
+      var rest = folder.Substring(Math.Min(folder.Length, root.Length));
+      return (root, rest == "" ? "/" : FlowText.Short(folder, 34).Substring(Math.Min(root.Length, FlowText.Short(folder, 34).Length)));
+#endif
     }
 
     string Amount() {

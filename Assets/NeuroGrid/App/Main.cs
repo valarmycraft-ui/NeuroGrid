@@ -25,7 +25,13 @@ namespace NeuroGrid.App {
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Create() {
-      if (!Application.isEditor && OnlyOne.ShowOther()) TerminateProcess(GetCurrentProcess(), 0);
+      if (!Application.isEditor && OnlyOne.ShowOther()) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+        TerminateProcess(GetCurrentProcess(), 0);
+#else
+        Environment.Exit(0);
+#endif
+      }
       instance = new GameObject("Main").AddComponent<Main>();
       DontDestroyOnLoad(instance.gameObject);
       Application.wantsToQuit += MayQuit;
@@ -77,10 +83,16 @@ namespace NeuroGrid.App {
           for (var left = busy ? FarewellBusyMs : FarewellMs; left > 0 && !saved; left -= 100) Thread.Sleep(100);
           if (saved) Thread.Sleep(SavedMs);
           // Nothing is lost if everything is saved, so that is no failure.
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           TerminateProcess(GetCurrentProcess(), saved ? code : 1);
+#else
+          Environment.Exit(saved ? code : 1);
+#endif
         }) { IsBackground = true, Name = "Farewell" }.Start();
         // For the user it is over now, whatever still has to be waited for.
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         HideWindow();
+#endif
       }
       try {
         Ng.Store?.Flush();
@@ -103,6 +115,7 @@ namespace NeuroGrid.App {
     }
     static volatile bool saved;
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     static void HideWindow() => EnumThreadWindows(GetCurrentThreadId(), Hide, IntPtr.Zero);
 
     [AOT.MonoPInvokeCallback(typeof(WindowFound))]
@@ -118,5 +131,6 @@ namespace NeuroGrid.App {
     [DllImport("kernel32")] static extern uint GetCurrentThreadId();
     [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32")] static extern int TerminateProcess(IntPtr process, int code);
+#endif
   }
 }

@@ -76,7 +76,11 @@ namespace NeuroGrid.App {
       Simulation.On("enter", line => Ng.Rooms?.Enter((string)line["path"], (string)line["focus"]));
       // What follows an option such as -logFile belongs to that option. Ours begin with two dashes and stand alone.
       var given = Environment.GetCommandLineArgs();
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var wanted = given.Where((argument, i) => i > 0 && (!given[i - 1].StartsWith("-") || given[i - 1].StartsWith("--")) && argument.Length > 2 && (argument[1] == ':' || argument.StartsWith(@"\\"))).FirstOrDefault();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var wanted = given.Where((argument, i) => i > 0 && (!given[i - 1].StartsWith("-") || given[i - 1].StartsWith("--")) && argument.StartsWith("/", StringComparison.Ordinal)).FirstOrDefault();
+#endif
       Ng.Rooms?.EnterHub();
       if (Ng.Rooms == null) yield break;
       // First arrive in the hub, so that there is a place to be if that folder cannot be entered.

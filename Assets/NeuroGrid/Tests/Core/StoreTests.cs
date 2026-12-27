@@ -7,9 +7,15 @@ using NeuroGrid.Core;
 using NUnit.Framework;
 
 namespace NeuroGrid.Tests {
-  /// <summary>A folder in the temporary files that exists only during a test.</summary>
+  /// <summary>A folder in the test cache that exists only during a test (never /tmp on Linux).</summary>
   internal sealed class OwnFolder : IDisposable {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     public readonly string Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "neurogrid-test-" + Guid.NewGuid().ToString("N"));
+#else
+    public readonly string Path = System.IO.Path.Combine(
+      Environment.GetEnvironmentVariable("HOME") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+      ".cache", "neurogrid-test-store-" + Guid.NewGuid().ToString("N"));
+#endif
     public OwnFolder() => Directory.CreateDirectory(Path);
     public string this[string name] => System.IO.Path.Combine(Path, name);
     public void Dispose() => Directory.Delete(Path, true);
@@ -29,7 +35,11 @@ namespace NeuroGrid.Tests {
     [Test] public void Begins_with_defaults_and_writes_nothing_by_itself() {
       using (var store = new Store(folder.Path)) {
         var settings = store.Settings;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Assert.AreEqual(!Win32.SpeaksGerman, settings.English);
+#else
+        Assert.AreEqual(!Linux.SpeaksGerman, settings.English);
+#endif
         Assert.IsTrue(store.Fresh);
         Assert.IsFalse(settings.LeftHanded || settings.Seated || settings.SmoothMove || settings.SmoothTurn || settings.ReducedEffects || settings.Ambience || settings.ShowHidden || settings.FoldersMeasured || settings.TutorialDone);
         Assert.IsTrue(settings.Vignette && settings.Sounds);

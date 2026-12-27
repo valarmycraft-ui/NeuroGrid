@@ -121,5 +121,82 @@ public static class AppBuild {
     var settings = Path.Combine(Path.GetDirectoryName(program), Path.GetFileNameWithoutExtension(program) + "_Data", "boot.config");
     File.WriteAllLines(settings, File.ReadAllLines(settings).Where(line => !line.StartsWith("xrsdk-pre-init-library")));
   }
+
+  /// <summary>Prepares project settings for StandaloneLinux64 (Vulkan first, OpenGL Core fallback) without modifying Windows XR assets.</summary>
+  public static void PrepareLinux() {
+    PlayerSettings.companyName = "NeuroGrid";
+    PlayerSettings.productName = "NeuroGrid";
+    PlayerSettings.colorSpace = ColorSpace.Linear;
+    PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneLinux64, false);
+    PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneLinux64, new[] { GraphicsDeviceType.Vulkan, GraphicsDeviceType.OpenGLCore });
+    PlayerSettings.runInBackground = true;
+    PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+    PlayerSettings.resizableWindow = true;
+    PlayerSettings.defaultScreenWidth = 1280;
+    PlayerSettings.defaultScreenHeight = 720;
+    PlayerSettings.SplashScreen.show = false;
+    PlayerSettings.stripEngineCode = false;
+    PlayerSettings.SetManagedStrippingLevel(UnityEditor.Build.NamedBuildTarget.Standalone, ManagedStrippingLevel.Disabled);
+    var player = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0]);
+    player.FindProperty("activeInputHandler").intValue = 1;
+    player.FindProperty("submitAnalytics").boolValue = false;
+    player.ApplyModifiedPropertiesWithoutUndo();
+
+    PrepareIcon();
+
+    var graphics = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset")[0]);
+    var included = graphics.FindProperty("m_AlwaysIncludedShaders");
+    foreach (var name in new[] { "TextMeshPro/Mobile/Distance Field", "TextMeshPro/Mobile/Distance Field Overlay" }) {
+      var shader = Shader.Find(name);
+      if (shader == null) throw new Exception(name + " fehlt");
+      if (Enumerable.Range(0, included.arraySize).Any(i => included.GetArrayElementAtIndex(i).objectReferenceValue == shader)) continue;
+      included.InsertArrayElementAtIndex(included.arraySize);
+      included.GetArrayElementAtIndex(included.arraySize - 1).objectReferenceValue = shader;
+    }
+    graphics.ApplyModifiedPropertiesWithoutUndo();
+
+    if (!File.Exists(Scene)) EditorSceneManager.SaveScene(EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single), Scene);
+    AssetDatabase.SaveAssets();
+  }
+
+  /// <summary>
+  /// Builds StandaloneLinux64 with Mono. Temporarily unassigns the OpenXR loader (shared by Standalone Windows+Linux)
+  /// and ALWAYS restores it afterwards so Windows settings and Assets/XR remain unchanged in git.
+  /// </summary>
+  public static void BuildLinux() {
+    var program = Environment.GetEnvironmentVariable("NEUROGRID_OUT") ?? throw new Exception("NEUROGRID_OUT fehlt");
+    var wasAssigned = false;
+    XRManagerSettings manager = null;
+    if (EditorBuildSettings.TryGetConfigObject(XRGeneralSettings.settingsKey, out XRGeneralSettingsPerBuildTarget all) && all != null && all.HasManagerSettingsForBuildTarget(Group)) {
+      manager = all.SettingsForBuildTarget(Group)?.Manager;
+      if (manager != null && XRPackageMetadataStore.IsLoaderAssigned(Loader, Group)) {
+        wasAssigned = XRPackageMetadataStore.RemoveLoader(manager, Loader, Group);
+        AssetDatabase.SaveAssets();
+      }
+    }
+    try {
+      var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
+        scenes = new[] { Scene },
+        target = BuildTarget.StandaloneLinux64,
+        targetGroup = Group,
+        options = BuildOptions.None,
+        locationPathName = program,
+      });
+      Debug.Log($"Ergebnis (Linux): {report.summary.result}, {report.summary.totalErrors} Fehler");
+      if (report.summary.totalErrors > 0 || report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) {
+        EditorApplication.Exit(1);
+        return;
+      }
+      var bootConfig = Path.Combine(Path.GetDirectoryName(program), Path.GetFileNameWithoutExtension(program) + "_Data", "boot.config");
+      if (File.Exists(bootConfig)) {
+        File.WriteAllLines(bootConfig, File.ReadAllLines(bootConfig).Where(line => !line.StartsWith("xrsdk-pre-init-library")));
+      }
+    } finally {
+      if (wasAssigned && manager != null) {
+        XRPackageMetadataStore.AssignLoader(manager, Loader, Group);
+        AssetDatabase.SaveAssets();
+      }
+    }
+  }
 }
 }

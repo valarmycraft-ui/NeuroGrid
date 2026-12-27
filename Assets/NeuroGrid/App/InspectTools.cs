@@ -19,7 +19,12 @@ namespace NeuroGrid.App {
     }
 
     /// <summary>Things in the bin have made-up names. They can be looked at, but nothing else is to be done with them there.</summary>
-    public static bool IsRecycled(string path) => path.IndexOf(@":\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase) == 1;
+    public static bool IsRecycled(string path) =>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      path.IndexOf(@":\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase) == 1;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      path.Contains("/.local/share/Trash/files/") || path.Contains("/.Trash-") || path.Contains("/.Trash/");
+#endif
 
     /// <summary>Takes the user to the room something lies in and points it out there. Never opens anything.</summary>
     public static void GoTo(Entry entry) {
@@ -37,10 +42,17 @@ namespace NeuroGrid.App {
       if (entry == null || entry.IsFolder || IsRecycled(entry.Path)) return;
       void Open() => _ = Start(entry);
       if (Previews.IsRisky(entry.Path)) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Ng.Dialogs?.Ask(L.T("Programm ausführen?", "Run this program?"), L.T(
           $"„{entry.Name}“ kann Programmcode ausführen oder Windows verändern. Öffne es nur, wenn du seiner Herkunft vertraust. Das Fenster erscheint auf dem Bildschirm des PCs.",
           $"“{entry.Name}” can run code or change Windows. Only open it if you trust where it comes from. Its window appears on the screen of the PC."),
           new Answer(L.T("Trotzdem öffnen", "Open anyway"), Open, true), new Answer(L.T("Abbrechen", "Cancel")));
+#else
+        Ng.Dialogs?.Ask(L.T("Programm ausführen?", "Run this program?"), L.T(
+          $"„{entry.Name}“ kann Programmcode ausführen oder das System verändern. Öffne es nur, wenn du seiner Herkunft vertraust.",
+          $"“{entry.Name}” can run code or change the system. Only open it if you trust where it comes from."),
+          new Answer(L.T("Trotzdem öffnen", "Open anyway"), Open, true), new Answer(L.T("Abbrechen", "Cancel")));
+#endif
       } else if (entry.OnlineOnly) {
         Ng.Dialogs?.Ask(L.T("Aus der Cloud laden?", "Download from the cloud?"), L.T(
           $"„{entry.Name}“ liegt nur online. Beim Öffnen lädt Windows die Datei herunter ({Format.Size(entry.Size)}).",

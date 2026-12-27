@@ -153,8 +153,13 @@ namespace NeuroGrid.App {
       var unpack = Add("unpack", Icon.Unzip, () => L.T("Entpacken", "Unpack"), () => Either(NeedsFile(), IsZip(One) ? Missing(Ng.Archive) : L.T("Das ist kein ZIP-Archiv.", "This is not a ZIP archive.")), () => Ng.Archive.Open(One));
       (unpack.About, unpack.Leaves) = (() => L.T("Zeigt den Inhalt und entpackt ihn in einen neuen Ordner.", "Shows the content and unpacks it into a new folder."), true);
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var windows = Add("windows", Icon.Program, () => L.T("Mit Windows-Programm öffnen", "Open with Windows program"), NeedsFile, () => OpenInWindows(One), "ctrl+enter");
       (windows.Short, windows.About) = (() => L.T("In Windows", "In Windows"), () => L.T("Öffnet es mit seinem Programm auf dem PC-Bildschirm.", "Opens it with its program on the PC screen."));
+#else
+      var windows = Add("windows", Icon.Program, () => L.T("Mit Standardprogramm öffnen", "Open with default program"), NeedsFile, () => OpenInWindows(One), "ctrl+enter");
+      (windows.Short, windows.About) = (() => L.T("Öffnen", "Open"), () => L.T("Öffnet es mit seinem Standardprogramm.", "Opens it with its default program."));
+#endif
 
       var into = Add("placeInto", Icon.Paste, () => L.T("In die Kiste ablegen", "Put into the crate"), () => Either(NeedsFolder(), Either(BagEmpty(), Missing(Ng.Transfers))), () => Ng.Transfers.Place(One.Path));
       (into.Short, into.About) = (() => L.T("In die Kiste", "Into crate"), () => L.T("Legt den Inhalt der DataBag in die Kiste. Fragt vorher nach.", "Puts what is in the DataBag into the crate. Asks first."));
@@ -204,7 +209,11 @@ namespace NeuroGrid.App {
         Ng.Store.Save();
       }, "ctrl+h").OnIf = () => Ng.Settings.ShowHidden;
       this["hidden"].Short = () => L.T("Verstecktes", "Hidden");
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       this["hidden"].About = () => L.T("Zeigt auch, was Windows versteckt.", "Also shows what Windows hides.");
+#else
+      this["hidden"].About = () => L.T("Zeigt auch versteckte Einträge (mit Punkt am Anfang).", "Also shows hidden entries (starting with a dot).");
+#endif
 
       Add("resetRoom", Icon.Reset, () => L.T("Raum zurücksetzen", "Reset room"), NotInHub, () => Ng.Rooms.ResetRoom()).Short = () => L.T("Zurücksetzen", "Reset room");
       this["resetRoom"].About = () => L.T("Schließt Miniaturen und stellt alle Kisten an ihren Platz.", "Closes miniatures and puts all crates back in their places.");
@@ -393,8 +402,12 @@ namespace NeuroGrid.App {
 
     void OpenInWindows(Entry entry) {
       var risky = Previews.IsRisky(entry.Path);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       void Open() => Then(Opened(entry.Path), _ => Ng.Dialogs?.Notice(ByMouse ? L.T($"„{entry.Name}“ wird in Windows geöffnet.", $"“{entry.Name}” opens in Windows.")
         : L.T($"„{entry.Name}“ wird geöffnet. Das Fenster erscheint auf dem PC-Bildschirm, nicht hier.", $"“{entry.Name}” opens. The window appears on the PC screen, not here."), NoticeKind.Good));
+#else
+      void Open() => Then(Opened(entry.Path), _ => Ng.Dialogs?.Notice(L.T($"„{entry.Name}“ wird geöffnet.", $"“{entry.Name}” opens."), NoticeKind.Good));
+#endif
       if (!risky && !entry.OnlineOnly) {
         Open();
         return;
@@ -413,7 +426,11 @@ namespace NeuroGrid.App {
       string Read(string text, out string path) {
         path = null;
         // Nothing is wrong yet, so it only says how it is meant.
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         if (text.Trim().Length == 0) return L.T("Zum Beispiel C:\\Users", "For example C:\\Users");
+#else
+        if (text.Trim().Length == 0) return L.T("Zum Beispiel /home", "For example /home");
+#endif
         try {
           path = Paths.Normalize(text.Trim().Trim('"'));
           return "";

@@ -1,3 +1,4 @@
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using UnityEngine.XR.OpenXR.Features;
 
 namespace NeuroGrid.App {
@@ -26,3 +27,12 @@ public sealed class Sight : OpenXRFeature {
   protected override void OnSessionDestroy(ulong xrSession) => Seen = false;
 }
 }
+#else
+namespace NeuroGrid.App {
+  public sealed class Sight {
+    public const string Id = "neurogrid.sight";
+    public static bool Seen => false;
+    public static bool Dismissed => false;
+  }
+}
+#endif

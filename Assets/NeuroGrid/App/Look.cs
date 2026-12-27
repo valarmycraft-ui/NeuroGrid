@@ -45,10 +45,16 @@ namespace NeuroGrid.App {
     public static Color ToneOf(string folder) {
       if (string.IsNullOrEmpty(folder)) return tones[0];
       var root = Paths.RootOf(folder);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var rest = folder.Substring(Mathf.Min(root.Length, folder.Length)).TrimStart('\\');
       // Neighbouring drives differ.
       var tone = root.Length > 1 && root[1] == ':' ? (char.ToUpperInvariant(root[0]) - 'A') % tones.Length : Pick(root.TrimEnd('\\'), tones.Length);
       if (rest != "") foreach (var name in rest.Split('\\')) tone = (tone + 1 + Pick(name, tones.Length - 1)) % tones.Length;
+#else
+      var rest = folder.Substring(Mathf.Min(root.Length, folder.Length)).TrimStart('/');
+      var tone = Pick(root == "/" ? "/" : root.TrimEnd('/'), tones.Length);
+      if (rest != "") foreach (var name in rest.Split('/')) tone = (tone + 1 + Pick(name, tones.Length - 1)) % tones.Length;
+#endif
       return tones[tone];
 
       static int Pick(string name, int of) {
@@ -118,11 +124,20 @@ namespace NeuroGrid.App {
       get {
         if (font != null) return font;
         Wake();
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         font = Load("Bahnschrift", "Regular") ?? Load("Segoe UI", "Semibold") ?? Load("Segoe UI", "Regular") ?? TMP_Settings.defaultFontAsset;
         font.fallbackFontAssetTable = new List<TMP_FontAsset>();
         foreach (var other in new[] { "Segoe UI", "Segoe UI Symbol", "Yu Gothic", "Microsoft YaHei", "Malgun Gothic", "Segoe UI Emoji", "Segoe UI Historic" }) {
           if (Load(other, "Regular") is { } more) font.fallbackFontAssetTable.Add(more);
         }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        font = Load("Noto Sans", "Medium") ?? Load("Noto Sans", "Regular") ?? Load("Liberation Sans", "Regular") ?? Load("DejaVu Sans", "Regular") ?? TMP_Settings.defaultFontAsset;
+        font.fallbackFontAssetTable = new List<TMP_FontAsset>();
+        foreach (var other in new[] { "DejaVu Sans", "Noto Sans Symbols", "Noto Sans Symbols 2", "Noto Sans CJK JP", "Noto Sans CJK SC", "Noto Sans CJK KR", "Noto Color Emoji", "Liberation Sans" }) {
+          if (Load(other, "Regular") is { } more && more != font) font.fallbackFontAssetTable.Add(more);
+        }
+        if (TMP_Settings.defaultFontAsset != null && TMP_Settings.defaultFontAsset != font) font.fallbackFontAssetTable.Add(TMP_Settings.defaultFontAsset);
+#endif
         // The letters of European languages now, because each new one costs time in the frame it is first shown in.
         var usual = new System.Text.StringBuilder("€‚„…†‰‹›‘’“”•–—™·▸◂→←↑↓");
         for (var letter = ' '; letter < 'ƀ'; letter++) if (!char.IsControl(letter)) usual.Append(letter);
