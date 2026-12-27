@@ -400,8 +400,8 @@ namespace NeuroGrid.App {
         "All moved crates go back to their places and all miniatures close, in every room. Sorting, marks and files stay as they are."),
       new Answer(L.T("Alle zurücksetzen", "Reset all"), () => Ng.Rooms?.ResetAll(), true), new Answer(L.T("Abbrechen", "Cancel")));
 
-    void OpenInWindows(Entry entry) {
-      var risky = Previews.IsRisky(entry.Path);
+    async void OpenInWindows(Entry entry) {
+      var risky = await Previews.IsRiskyAsync(entry.Path);
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       void Open() => Then(Opened(entry.Path), _ => Ng.Dialogs?.Notice(ByMouse ? L.T($"„{entry.Name}“ wird in Windows geöffnet.", $"“{entry.Name}” opens in Windows.")
         : L.T($"„{entry.Name}“ wird geöffnet. Das Fenster erscheint auf dem PC-Bildschirm, nicht hier.", $"“{entry.Name}” opens. The window appears on the PC screen, not here."), NoticeKind.Good));
@@ -415,7 +415,7 @@ namespace NeuroGrid.App {
       var text = entry.Name + "\n\n" + (risky ? L.T("Das ist ein Programm oder kann eines starten. Öffne es nur, wenn du weißt, woher es kommt.", "This is a program or can start one. Only open it if you know where it comes from.") : "")
         + (entry.OnlineOnly ? L.T(" Die Datei liegt nur in der Cloud und wird dafür heruntergeladen.", " The file is only in the cloud and will be downloaded.") : "")
         + (ByMouse ? "" : L.T(" Das Fenster erscheint auf dem PC-Bildschirm, nicht hier.", " The window appears on the PC screen, not here."));
-      Ng.Dialogs.Ask(risky ? L.T("Programm starten?", "Start this program?") : L.T("Herunterladen und öffnen?", "Download and open?"), text, new Answer(L.T("Öffnen", "Open"), Open, risky), new Answer(L.T("Abbrechen", "Cancel")));
+      Ng.Dialogs?.Ask(risky ? L.T("Programm starten?", "Start this program?") : L.T("Herunterladen und öffnen?", "Download and open?"), text, new Answer(L.T("Öffnen", "Open"), Open, risky), new Answer(L.T("Abbrechen", "Cancel")));
     }
     static async Task<bool> Opened(string path) {
       await Previews.Open(path).ConfigureAwait(false);

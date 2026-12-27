@@ -71,7 +71,7 @@ namespace NeuroGrid.Core {
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
       var mounts = Linux.ReadMounts(true);
       var roots = Linux.ComputeGates(mounts);
-      var answers = roots.Select(root => AskLinux(root, mounts.FirstOrDefault(m => m.MountPoint == root))).ToArray();
+      var answers = roots.Select(root => AskLinux(root, mounts.LastOrDefault(m => m.MountPoint == root))).ToArray();
       return Run("Hosts", stop, () => {
         try {
           Task.WaitAll(answers, HostTimeout, stop);
@@ -192,7 +192,14 @@ namespace NeuroGrid.Core {
         var answer = new TaskCompletionSource<Host>(TaskCreationOptions.RunContinuationsAsynchronously);
         asking[root] = answer.Task;
         Start("Host " + root, () => {
-          var host = ReadLinuxHost(root, mount);
+          Host host;
+          try {
+            host = ReadLinuxHost(root, mount);
+          } catch (Exception) {
+            // Whatever it was, an open question would keep the host from ever being asked again.
+            var last = Late(root);
+            host = new Host { Path = root, Label = last.Label, Kind = last.Kind };
+          }
           lock (hostLock) {
             known[root] = host;
             asking.Remove(root);
@@ -216,12 +223,17 @@ namespace NeuroGrid.Core {
       var label = root == "/" ? "System" : Paths.Name(root);
       var host = new Host { Path = root, Label = label, Kind = kind };
       try {
+        if (!Reach.To(root, true, Reach.Patience, true)) return host;
         var (free, total) = Linux.Space(root);
         host.Ready = true;
         host.Free = free;
         host.Total = total;
       } catch (Fail) {
-        host.Ready = Linux.Exists(root);
+        try {
+          host.Ready = Linux.Exists(root);
+        } catch (Fail) {
+          // Its server or the program behind it is gone.
+        }
       }
       return host;
     }
@@ -300,7 +312,13 @@ namespace NeuroGrid.Core {
       }
       return entry;
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-      if (Linux.StatxAt(Linux.AT_FDCWD, path, Linux.AT_SYMLINK_NOFOLLOW, out var stx) != 0) throw Linux.FailRead(Linux.Errno);
+      if (!Reach.To(path, false, Reach.Patience)) throw Linux.FailRead(Linux.ETIMEDOUT);
+      Linux.Statx stx;
+      try {
+        if (Linux.StatxAt(Linux.AT_FDCWD, path, Linux.AT_SYMLINK_NOFOLLOW, out stx) != 0) throw Linux.FailRead(Linux.Errno);
+      } catch (Fail fail) {
+        throw Linux.FailRead(fail.Code);
+      }
       var name = Paths.Name(path);
       var isFolder = (stx.Mode & Linux.S_IFMT) == Linux.S_IFDIR;
       var isLink = (stx.Mode & Linux.S_IFMT) == Linux.S_IFLNK;
@@ -420,7 +438,7 @@ namespace NeuroGrid.Core {
       Linux.FailRead(Linux.ECANCELED);
 #endif
 
-    static Task<T> Run<T>(string name, CancellationToken stop, Func<T> read) {
+    internal static Task<T> Run<T>(string name, CancellationToken stop, Func<T> read) {
       var answer = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
       var cancel = stop.Register(() => answer.TrySetException(CancelledFail()));
       Start(name, () => {

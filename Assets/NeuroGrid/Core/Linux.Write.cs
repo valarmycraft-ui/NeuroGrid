@@ -171,7 +171,12 @@ namespace NeuroGrid.Core {
       throw Core.Fail.Of(err);
     }
 
+    /// <summary>
+    /// The path itself if it does not exist. Throws Fail if a drive on the way does not answer: taking a link for the place it leads to would make the checks
+    /// of protected folders and of a folder inside itself look at the wrong one.
+    /// </summary>
     public static string RealPath(string path) {
+      if (!Reach.To(path)) throw Core.Fail.Of(ETIMEDOUT);
       var bytes = ToBytesZ(path);
       var buf = new byte[4096];
       fixed (byte* p = bytes) fixed (byte* b = buf) {
@@ -202,6 +207,7 @@ namespace NeuroGrid.Core {
     public static bool SupportsChangeTime(string root) => MountOf(root, false)?.SupportsChangeTime ?? false;
 
     public static (long Free, long Total) Space(string folder) {
+      if (!Reach.To(folder, opens: true)) throw Core.Fail.Of(ETIMEDOUT);
       var bytes = ToBytesZ(folder);
       StatVfs vfs;
       fixed (byte* p = bytes) {

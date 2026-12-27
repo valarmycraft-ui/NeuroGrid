@@ -156,6 +156,27 @@ namespace NeuroGrid.Tests {
     }
 
     [Test]
+    public void AFolderThatIsMadeAnewIsWatchedAgain() {
+      var room = at.Folder("oben", "Raum");
+      Calm();
+      Show(room);
+      Directory.Delete(room);
+      Directory.CreateDirectory(room);
+      Expect(room, true);
+      Calm();
+      at.File(TestFolder.Under("oben", "Raum", "a"));
+      Expect(room);
+      // The same if it was one further up.
+      Directory.Move(at.At("oben"), at.At("weg"));
+      Expect(room, true);
+      at.Folder("oben", "Raum");
+      Expect(room, true);
+      Calm();
+      at.File(TestFolder.Under("oben", "Raum", "b"));
+      Expect(room);
+    }
+
+    [Test]
     public void SeesWhatHappensBehindALink() {
       at.Folder("echt", "innen");
       at.Junction(at.At("link"), at.At("echt"));

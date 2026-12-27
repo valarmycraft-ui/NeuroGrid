@@ -38,10 +38,10 @@ namespace NeuroGrid.App {
     /// <summary>
     /// Opens a file with its Windows program, because the user pressed a button that says so. Asks first if that could run something or would download it.
     /// </summary>
-    public static void OpenOutside(Entry entry) {
+    public static async void OpenOutside(Entry entry) {
       if (entry == null || entry.IsFolder || IsRecycled(entry.Path)) return;
       void Open() => _ = Start(entry);
-      if (Previews.IsRisky(entry.Path)) {
+      if (await Previews.IsRiskyAsync(entry.Path)) {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         Ng.Dialogs?.Ask(L.T("Programm ausführen?", "Run this program?"), L.T(
           $"„{entry.Name}“ kann Programmcode ausführen oder Windows verändern. Öffne es nur, wenn du seiner Herkunft vertraust. Das Fenster erscheint auf dem Bildschirm des PCs.",

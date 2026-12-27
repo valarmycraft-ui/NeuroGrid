@@ -120,6 +120,17 @@ namespace NeuroGrid.Core {
 #endif
     }
 
+    /// <summary>The same for the main thread, because a drive may take its time. One that does not answer is a reason to ask as well.</summary>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    public static Task<bool> IsRiskyAsync(string path) => Task.FromResult(IsRisky(path));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    public static async Task<bool> IsRiskyAsync(string path) {
+      var asked = Disk.Run("Risk", CancellationToken.None, () => !Reach.To(path, true, Reach.Glance) || IsRisky(path));
+      return await Task.WhenAny(asked, Task.Delay(RiskPatience)).ConfigureAwait(false) != asked || asked.IsFaulted || asked.Result;
+    }
+    private const int RiskPatience = 1500;
+#endif
+
     /// <summary>
     /// Opens a file with its program, as a double click does. Only after the user explicitly asked for it, and if IsRisky, confirmed it. Fails with FileTrouble.
     /// While the environment variable NEUROGRID_OPEN is set, it is only noted: in the file named there, if it is an absolute path.

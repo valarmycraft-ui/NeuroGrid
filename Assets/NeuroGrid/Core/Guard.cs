@@ -123,9 +123,22 @@ namespace NeuroGrid.Core {
     public static Fail NoBin(string root) => new Fail(Trouble.Other, () => L.T($"Das Laufwerk {root.TrimEnd('\\')} hat keinen Papierkorb, und endgültig löscht NeuroGrid nichts", $"The drive {root.TrimEnd('\\')} has no recycle bin, and NeuroGrid deletes nothing for good"));
     public static Fail TooLargeForBin(string root) => new Fail(Trouble.Full, () => L.T($"zu groß für den Papierkorb von {root.TrimEnd('\\')}, und endgültig löscht NeuroGrid nichts", $"too large for the recycle bin of {root.TrimEnd('\\')}, and NeuroGrid deletes nothing for good"));
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-    static readonly HashSet<string> ProtectedExact = BuildProtected();
+    static volatile HashSet<string> protectedExact;
 
-    internal static HashSet<string> BuildProtected() {
+    /// <summary>Is made again until every drive that one of these folders leads to has answered. Without its real path such a folder would not be protected there.</summary>
+    static HashSet<string> ProtectedExact {
+      get {
+        if (protectedExact is { } known) return known;
+        var set = BuildProtected(out var isWhole);
+        if (isWhole) protectedExact = set;
+        return set;
+      }
+    }
+
+    internal static HashSet<string> BuildProtected() => BuildProtected(out _);
+
+    internal static HashSet<string> BuildProtected(out bool isWhole) {
+      var whole = true;
       var set = new HashSet<string>(StringComparer.Ordinal) {
         "/", "/usr", "/etc", "/boot", "/efi", "/dev", "/proc", "/sys", "/run", "/var", "/opt", "/root", "/home",
         "/bin", "/sbin", "/lib", "/lib64", "/srv",
@@ -137,7 +150,10 @@ namespace NeuroGrid.Core {
           set.Add(norm);
           var real = Linux.RealPath(norm);
           if (!string.IsNullOrEmpty(real)) set.Add(real);
-        } catch (FileTrouble) { }
+        } catch (FileTrouble) {
+        } catch (Fail) {
+          whole = false;
+        }
       }
       var home = Environment.GetEnvironmentVariable("HOME") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
       if (!string.IsNullOrEmpty(home)) {
@@ -168,6 +184,7 @@ namespace NeuroGrid.Core {
           } catch { }
         }
       }
+      isWhole = whole;
       return set;
     }
 
@@ -212,6 +229,9 @@ namespace NeuroGrid.Core {
     public static string Target(string folder) {
       Fail Gone() => new Fail(Trouble.NotFound, () => L.T($"Den Ordner {Say.Quote(folder)} gibt es nicht mehr", $"The folder {Say.Quote(folder)} no longer exists"));
       try {
+        // A drive that is mounted on demand has to be there first, or what is found out about the target would be about the empty place.
+        if (!Reach.To(folder, out var there, opens: true)) throw Fail.Of(Linux.ETIMEDOUT);
+        if (there != null && Reach.DriveOf(there)?.FsType == "autofs") Linux.ReadMounts(true);
         if (!Linux.LookThrough(folder).IsFolder) throw Gone();
       } catch (Fail fail) when (fail.Code != 0) {
         if (fail.Kind == Trouble.NotFound) throw Gone();

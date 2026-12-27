@@ -1,4 +1,7 @@
 using System;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using System.Collections.Generic;
+#endif
 using System.Runtime.InteropServices;
 
 namespace NeuroGrid.Core {
@@ -115,12 +118,22 @@ namespace NeuroGrid.Core {
     bool hasStatx;
     bool linkToFolder;
     byte dType;
+    /// <summary>Where the folder really is, if there are drives that may not answer. Otherwise null, and nothing below matters.</summary>
+    string real;
+    /// <summary>Such drives mounted directly in the folder, by name.</summary>
+    Dictionary<string, MountEntry> mounted;
+    /// <summary>The one the folder itself lies on.</summary>
+    MountEntry drive;
 
     public int Error { get; private set; }
     public bool Lossy => currentLossy;
 
     public bool Open(string folder) {
       Dispose();
+      if (!Reach.To(folder, out var there, true, Reach.Patience, true)) {
+        Error = Linux.ETIMEDOUT;
+        return false;
+      }
       var bytes = Linux.ToBytesZ(folder);
       fixed (byte* p = bytes) dir = Linux.opendir(p);
       if (dir == IntPtr.Zero) {
@@ -129,7 +142,26 @@ namespace NeuroGrid.Core {
       }
       fd = Linux.dirfd(dir);
       Error = 0;
+      LookAround(there);
       return true;
+    }
+
+    void LookAround(string there) {
+      real = there;
+      mounted = there == null ? null : Reach.Inside(there);
+      drive = there == null ? null : Reach.DriveOf(there);
+    }
+
+    /// <summary>Whether the current entry, a link, leads to another one here that is no link and no drive in doubt. Most links do, and this needs no strings.</summary>
+    bool StaysHere(byte* name) {
+      var goal = stackalloc byte[Linux.MaxNameBytes + 1];
+      var length = Linux.readlinkat(fd, name, goal, Linux.MaxNameBytes + 1);
+      if (length <= 0 || length > Linux.MaxNameBytes || mounted != null) return false;
+      for (var i = 0; i < length; i++) if (goal[i] == '/') return false;
+      goal[length] = 0;
+      if (length <= 2 && goal[0] == '.' && (length == 1 || goal[1] == '.')) return false;
+      byte next;
+      return Linux.readlinkat(fd, goal, &next, 1) < 0;
     }
 
     /// <summary>Opens a directory relative to an already-open dirfd without following symlinks (safe recursive walk).</summary>
@@ -150,6 +182,13 @@ namespace NeuroGrid.Core {
       }
       fd = Linux.dirfd(dir);
       Error = 0;
+      string there = null;
+      try {
+        if (Reach.Any) there = Linux.ReadLinkAt(Linux.AT_FDCWD, "/proc/self/fd/" + fd);
+      } catch (Fail) {
+        // Without /proc there is no table of mounts either.
+      }
+      LookAround(there);
       return true;
     }
 
@@ -157,6 +196,12 @@ namespace NeuroGrid.Core {
 
     public bool Next() {
       if (dir == IntPtr.Zero) return false;
+      // It may go away in the middle of a long folder.
+      if (drive != null && !Reach.Answers(drive, Reach.Patience)) {
+        Error = Linux.ETIMEDOUT;
+        Dispose();
+        return false;
+      }
       for (;;) {
         // Clear errno before readdir so EOF can be distinguished from error.
         Linux.ClearErrno();
@@ -179,12 +224,22 @@ namespace NeuroGrid.Core {
 
         currentName = Linux.FromBytes(namePtr, len, out currentLossy);
         linkToFolder = false;
+        if (mounted != null && mounted.TryGetValue(currentName, out var other) && (other.FsType == "autofs" || !Reach.Answers(other, Reach.Glance))) {
+          // Looking at it would mean asking that drive. What is mounted on is a folder.
+          hasStatx = false;
+          dType = Linux.DT_DIR;
+          return true;
+        }
         fixed (Linux.Statx* s = &stx) {
-          hasStatx = Linux.statx(fd, namePtr, Linux.AT_SYMLINK_NOFOLLOW, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, s) == 0;
+          hasStatx = Linux.statx(fd, namePtr, Linux.AT_SYMLINK_NOFOLLOW | Linux.AT_NO_AUTOMOUNT, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, s) == 0;
           if (hasStatx && (stx.Mode & Linux.S_IFMT) == Linux.S_IFLNK) {
             Linux.Statx targetStx;
-            if (Linux.statx(fd, namePtr, 0, Linux.STATX_TYPE, &targetStx) == 0) {
+            var isDrive = false;
+            if ((real == null || StaysHere(namePtr) || Reach.ToGoal(real, currentName, out isDrive)) && Linux.statx(fd, namePtr, Linux.AT_NO_AUTOMOUNT, Linux.STATX_TYPE, &targetStx) == 0) {
               linkToFolder = (targetStx.Mode & Linux.S_IFMT) == Linux.S_IFDIR;
+            } else {
+              // If where it leads does not answer, only of the drive itself it is certain what it is.
+              linkToFolder = isDrive;
             }
           }
         }

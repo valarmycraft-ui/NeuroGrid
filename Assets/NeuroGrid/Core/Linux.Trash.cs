@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -296,34 +297,64 @@ namespace NeuroGrid.Core {
 
     // --- Listing ---
 
+    /// <summary>Drives that did not answer the last time. What is in their trash is not in the list.</summary>
+    public static IReadOnlyList<string> Silent { get; private set; } = Array.Empty<string>();
+
+    /// <summary>Questions that are still open. Every one of them keeps a thread waiting, so there is only one per drive.</summary>
+    static readonly Dictionary<string, Task<List<RecycledItem>>> asking = new Dictionary<string, Task<List<RecycledItem>>>(StringComparer.Ordinal);
+
+    /// <summary>Waits for other drives only for a moment, so that one that hangs does not keep the rest from the user.</summary>
     public static Task<List<RecycledItem>> List(CancellationToken token = default) => Task.Run(() => {
-      var all = new List<RecycledItem>();
-      var seenDirs = new HashSet<string>(StringComparer.Ordinal);
-      void CollectFrom(string trashDir, string relBase) {
-        if (string.IsNullOrEmpty(trashDir) || !seenDirs.Add(trashDir)) return;
-        all.AddRange(ListFolder(trashDir, relBase, token));
-      }
-      CollectFrom(HomeTrashDir, null);
-      if (TestTopDir == null) {
-        var uid = Linux.AccountIdNum.ToString(CultureInfo.InvariantCulture);
-        foreach (var mount in Linux.ReadMounts(false)) {
-          if (mount.IsPseudo || mount.MountPoint == "/") continue;
-          var shared = Paths.Join(mount.MountPoint, ".Trash");
-          try {
-            if (Linux.Exists(shared)) {
-              var st = Linux.Look(shared);
-              if (st.IsFolder && !st.IsLink && (st.Mode & Linux.S_ISVTX) != 0) {
-                CollectFrom(Paths.Join(shared, uid), mount.MountPoint);
-              }
-            }
-          } catch (Fail) { }
-          CollectFrom(Paths.Join(mount.MountPoint, ".Trash-" + uid), mount.MountPoint);
-        }
-      }
+      var home = HomeTrashDir;
+      var others = TestTopDir != null ? new List<string>()
+        : Linux.ReadMounts(false).Where(mount => mount.MountPoint != "/").GroupBy(mount => mount.MountPoint).Where(same => !same.Last().IsPseudo).Select(same => same.Key).ToList();
+      var answers = others.Select(Ask).ToArray();
+      var all = string.IsNullOrEmpty(home) ? new List<RecycledItem>() : ListFolder(home, null, token);
+      Task.WaitAll(answers, PatienceMs, token);
+      bool Answered(int i) => answers[i].IsCompleted && answers[i].Result != null;
+      foreach (var answer in answers.Where((_, i) => Answered(i))) all.AddRange(answer.Result.Where(item => Paths.Parent(Paths.Parent(item.Data)) != home));
+      Silent = others.Where((_, i) => !Answered(i)).ToList();
       all.Sort((a, b) => b.Deleted.CompareTo(a.Deleted));
       Measure(all, token);
       return all;
     }, token);
+
+    /// <summary>What is in the trash of a drive, or null if it does not answer.</summary>
+    static Task<List<RecycledItem>> Ask(string top) {
+      lock (asking) {
+        // It may have looked before the last thing was thrown away.
+        if (asking.TryGetValue(top, out var open)) return open.ContinueWith(_ => Ask(top)).Unwrap();
+        var answer = new TaskCompletionSource<List<RecycledItem>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        asking[top] = answer.Task;
+        Disk.Start("Trash " + top, () => {
+          var found = new List<RecycledItem>();
+          try {
+            // The one who asked may be gone by then, but the next one gets the same answer.
+            if (Reach.To(top)) ListDrive(top, found);
+            else found = null;
+          } catch (Exception error) {
+            // Without a trash that can be read. Nothing may escape from here, as nobody is above this thread.
+            if (error is Fail { Kind: Trouble.Unreachable }) found = null;
+          } finally {
+            lock (asking) asking.Remove(top);
+            answer.SetResult(found);
+          }
+        });
+        return answer.Task;
+      }
+    }
+
+    static void ListDrive(string top, List<RecycledItem> found) {
+      var uid = Linux.AccountIdNum.ToString(CultureInfo.InvariantCulture);
+      var shared = Paths.Join(top, ".Trash");
+      try {
+        if (Linux.Exists(shared)) {
+          var st = Linux.Look(shared);
+          if (st.IsFolder && !st.IsLink && (st.Mode & Linux.S_ISVTX) != 0) found.AddRange(ListFolder(Paths.Join(shared, uid), top));
+        }
+      } catch (Fail) { }
+      found.AddRange(ListFolder(Paths.Join(top, ".Trash-" + uid), top));
+    }
 
     /// <summary>Descriptions do not tell how large folders are. Counting very large ones is not worth waiting for: they stay at 0, as everything after them.</summary>
     static void Measure(List<RecycledItem> items, CancellationToken token) {
@@ -370,7 +401,8 @@ namespace NeuroGrid.Core {
       try {
         if (!Linux.Look(item.Data).IsLink) return false;
         var goal = Linux.ReadLink(item.Data);
-        return Linux.LookThrough(goal.Relative ? Paths.Join(Paths.Parent(item.Original) ?? "/", goal.Written) : goal.Written).IsFolder;
+        var path = goal.Relative ? Paths.Join(Paths.Parent(item.Original) ?? "/", goal.Written) : goal.Written;
+        return Reach.To(path, true, Reach.Glance) && Linux.LookThrough(path).IsFolder;
       } catch (Fail) {
         return false;
       }

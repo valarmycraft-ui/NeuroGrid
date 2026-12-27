@@ -342,6 +342,11 @@ namespace NeuroGrid.Tests {
       Assert.IsTrue(Previews.IsRisky(folder["harmlos.png"]), "a link to something with another ending");
       Linux.CreateSymlink(folder["nirgends.txt"], folder["fehlt"]);
       Assert.IsFalse(Previews.IsRisky(folder["nirgends.txt"]));
+      Linux.SetMode(text, 0);
+      Assert.IsTrue(Previews.IsRisky(text), "nobody can tell");
+      Linux.SetMode(text, 0x1A4 /* 0644 */);
+      Linux.CreateSymlink(folder["brav.txt"], text);
+      Assert.AreEqual((false, false, true), (Previews.IsRisky(folder["brav.txt"]), Wait(Previews.IsRiskyAsync(folder["brav.txt"])), Wait(Previews.IsRiskyAsync(folder["harmlos.png"]))));
       Linux.SetMode(text, 0x1ED /* 0755 */);
       Assert.IsTrue(Previews.IsRisky(text), "may be run");
 #endif

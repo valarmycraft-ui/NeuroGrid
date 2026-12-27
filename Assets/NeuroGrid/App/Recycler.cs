@@ -83,6 +83,12 @@ namespace NeuroGrid.App {
     string Status() {
       if (problem != null) return problem();
       if (reading && all.Count == 0) return L.T("Wird gelesen …", "Reading …");
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      if (picked.Count == 0 && RecycleBin.Silent is { Count: > 0 } silent) {
+        var there = silent.Count == 1 ? L.T($"„{Paths.Name(silent[0])}“ antwortet nicht", $"“{Paths.Name(silent[0])}” does not answer") : L.T($"{silent.Count} Laufwerke antworten nicht", $"{silent.Count} drives do not answer");
+        return all.Count == 0 ? there : $"{InspectTools.Count(shown.Count, L.T("Eintrag", "entry"), L.T("Einträge", "entries"))}  ·  {there}";
+      }
+#endif
       if (all.Count == 0) return "";
       if (picked.Count > 0) return L.T($"{Format.Number(picked.Count)} ausgewählt, {Format.Size(PickedBytes)}", $"{Format.Number(picked.Count)} selected, {Format.Size(PickedBytes)}");
       var count = InspectTools.Count(shown.Count, L.T("Eintrag", "entry"), L.T("Einträge", "entries"));

@@ -114,8 +114,9 @@ namespace NeuroGrid.Core {
   }
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
   /// <summary>
-  /// Tracks background threads on Linux so the app never waits forever on shutdown.
-  /// Background threads (IsBackground = true) do not keep the Linux process alive.
+  /// The threads that may have to wait for a drive. Linux cannot call them back, but Reach sees to it that they do not wait for one that does not answer, and
+  /// at the end of the program it gives up sooner. One that got stuck in the kernel all the same keeps even Environment.Exit from ending the program,
+  /// background thread or not, so Main ends it without asking .NET.
   /// </summary>
   static class DiskThreads {
     internal sealed class Known {
@@ -125,7 +126,7 @@ namespace NeuroGrid.Core {
     }
 
     [ThreadStatic] static Known mine;
-    static bool ending;
+    static volatile bool ending;
 
     public static Known Mine => mine;
 
@@ -151,7 +152,8 @@ namespace NeuroGrid.Core {
     public static void CallBack(Known known) { }
     public static void GiveUp(Known known) { }
     internal static void Stay() => ending = false;
-    internal static bool Ending => ending;
+    /// <summary>The program ends, and the calling thread has nothing to do that must not get lost.</summary>
+    public static bool IsLetGo => ending && (mine == null || mine.Spared == 0);
   }
 #endif
 }
