@@ -469,7 +469,7 @@ namespace NeuroGrid.Tests {
     [TearDown] public void After() {
       foreach (var jobs in used) jobs.Dispose();
       used.Clear();
-      Remove(at.Path);
+      // Also takes what is write-protected.
       at.Dispose();
     }
 

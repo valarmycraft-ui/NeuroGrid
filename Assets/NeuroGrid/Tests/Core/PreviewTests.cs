@@ -8,6 +8,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using NeuroGrid.Core;
 using NUnit.Framework;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using Win32 = NeuroGrid.Core.Linux;
+#endif
 
 namespace NeuroGrid.Tests {
   public class PreviewTests {
@@ -152,6 +155,8 @@ namespace NeuroGrid.Tests {
       var symbol = Wait(Previews.Icon(Path.Combine(Environment.SystemDirectory, "notepad.exe"), 64));
       Assert.IsNotNull(symbol);
       Assert.IsTrue(symbol.Rgba.Where((_, i) => i % 4 == 3).Any(alpha => alpha > 200));
+#else
+      Assert.IsNull(Wait(Previews.Icon("/bin/sh", 64)), "programs have no symbol in them here");
 #endif
     }
 
@@ -195,7 +200,6 @@ namespace NeuroGrid.Tests {
       }
     }
 
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     [Test] public void Names_types_in_the_language_of_the_surface() {
       foreach (var english in new[] { false, true }) {
         L.English = english;
@@ -206,7 +210,9 @@ namespace NeuroGrid.Tests {
           return Wait(Previews.Properties(new Entry { Path = path, Name = name, IsFolder = isFolder })).First(item => item.Name == L.T("Art", "Type")).Value;
         }
         // Windows may have another name for them if it speaks this language.
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         if (Win32.SpeaksAlike) continue;
+#endif
         Assert.AreEqual(L.T("Ordner", "Folder"), Type("o", true));
         Assert.AreEqual(L.T("Textdatei (TXT)", "Text file (TXT)"), Type("a.txt"));
         Assert.AreEqual(L.T("PDF-Dokument", "PDF document"), Type("a.pdf"));
@@ -215,6 +221,7 @@ namespace NeuroGrid.Tests {
       }
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     /// <summary>These are not opened: Windows would run something else, or cannot tell them apart.</summary>
     [Test] public void Does_not_open_what_Windows_takes_for_another_file() {
       var before = Environment.GetEnvironmentVariable("NEUROGRID_OPEN");
@@ -233,14 +240,67 @@ namespace NeuroGrid.Tests {
         foreach (var name in new[] { "probe.cmd.", "zwei. " }) Win32.Delete(folder[name], _ => true);
       }
     }
+#else
+    /// <summary>With a program of its own in the place of xdg-open, so that nothing is really opened.</summary>
+    [Test] public void Opens_exactly_this_file_and_refuses_names_that_are_no_text() {
+      var (open, path) = (Environment.GetEnvironmentVariable("NEUROGRID_OPEN"), Environment.GetEnvironmentVariable("PATH"));
+      var programs = folder["programme"];
+      var broken = folder["kaputt\udcff.txt"];
+      var mark = folder["marke.txt"];
+      Directory.CreateDirectory(programs);
+      File.WriteAllText(Path.Combine(programs, "xdg-open"), $"#!/bin/sh\nprintf '%s|' \"$#\" \"$@\" >> '{mark}'\n");
+      Linux.SetMode(Path.Combine(programs, "xdg-open"), 0x1C0 /* 0700 */);
+      try {
+        Environment.SetEnvironmentVariable("PATH", programs + ":" + path);
+        Assert.AreEqual(Path.Combine(programs, "xdg-open"), Linux.FindTool("xdg-open"));
+        Environment.SetEnvironmentVariable("NEUROGRID_OPEN", null);
+        // A program would get other bytes than those of the name.
+        MakeRaw(broken);
+        Assert.AreEqual(Trouble.Invalid, Fails(Previews.Open(broken)));
+        Assert.IsFalse(File.Exists(mark));
+
+        var tricky = Write("$(touch böse) 'a\" \\b;&\n.txt", new byte[] { 1 });
+        Assert.IsTrue(Previews.Open(tricky).Wait(10000));
+        TestFolder.Until(() => File.Exists(mark) && File.ReadAllText(mark).EndsWith("|"), "nothing was opened");
+        Assert.AreEqual("1|" + tricky + "|", File.ReadAllText(mark));
+      } finally {
+        Environment.SetEnvironmentVariable("NEUROGRID_OPEN", open);
+        Environment.SetEnvironmentVariable("PATH", path);
+        RemoveRaw(broken);
+      }
+    }
+
+    // NeuroGrid itself refuses to make such files.
+    private static unsafe void MakeRaw(string path) {
+      int file;
+      fixed (byte* p = Linux.ToBytesZ(path)) file = Linux.openat(Linux.AT_FDCWD, p, Linux.O_WRONLY | Linux.O_CREAT | Linux.O_EXCL | Linux.O_CLOEXEC, 0x180);
+      Assert.GreaterOrEqual(file, 0);
+      Linux.close(file);
+    }
+    private static unsafe void RemoveRaw(string path) {
+      fixed (byte* p = Linux.ToBytesZ(path)) unlink(p);
+    }
+    [System.Runtime.InteropServices.DllImport(Linux.LibC)] private static extern unsafe int unlink(byte* path);
+#endif
 
     [Test] public void Lists_properties() {
       string Value(List<(string Name, string Value)> list, string name) => list.FirstOrDefault(item => item.Name == name).Value;
-      var path = Write("maße.png", Png(30, 20, (x, y) => 0xffu));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      const string name = "maße.png";
+      var path = Write(name, Png(30, 20, (x, y) => 0xffu));
       File.SetAttributes(path, FileAttributes.Hidden | FileAttributes.ReadOnly);
-      var picture = Wait(Previews.Properties(new Entry { Path = path, Name = "maße.png" }));
+#else
+      const string name = ".maße.png";
+      var path = Write(name, Png(30, 20, (x, y) => 0xffu));
+      Linux.SetMode(path, 0x124 /* 0444 */);
+#endif
+      var picture = Wait(Previews.Properties(new Entry { Path = path, Name = name }));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       File.SetAttributes(path, FileAttributes.Normal);
-      Assert.AreEqual("maße.png", Value(picture, "Name"));
+#else
+      Assert.AreEqual("r--r--r--", Value(picture, "Rechte"));
+#endif
+      Assert.AreEqual(name, Value(picture, "Name"));
       Assert.AreEqual(folder.Path, Value(picture, "Ort"));
       Assert.AreEqual("30 × 20", Value(picture, "Maße"));
       Assert.AreEqual("schreibgeschützt, versteckt", Value(picture, "Merkmale"));
@@ -259,40 +319,33 @@ namespace NeuroGrid.Tests {
     }
 
     [Test] public void Knows_what_runs_code() {
-      foreach (var name in new[] { "a.exe", "a.EXE", "a.txt.bat", "a.exe.", "a.exe. .", "x.lnk", "x.ps1", "x.iso", "x.url", "x.reg", "x.vhdx", "x.gadget", "x.ahk", "x.rb", "x.lua", "x.WSB", "x.docm", "x.xlsm", "x.xlsb", "x.iqy", "x.vsto", "x.mjs", "x.sln" }) Assert.IsTrue(Previews.IsRisky("C:\\b.txt\\" + name), name);
-      foreach (var name in new[] { "a.txt", "exe", "a.png", "a.pdf", "a.mp4", "a.docx", "a.xlsx", "a.pptx", "a.odt", "a.cs", "a.json", "a.html", "a.exe.txt", "LIESMICH" }) Assert.IsFalse(Previews.IsRisky("C:\\b.exe\\" + name), name);
-      Assert.IsFalse(Previews.IsRisky("C:\\"));
-    }
-#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-    [Test] public void Lists_properties() {
-      string Value(List<(string Name, string Value)> list, string name) => list.FirstOrDefault(item => item.Name == name).Value;
-      var path = Write("maße.png", Png(30, 20, (x, y) => 0xffu));
-      var picture = Wait(Previews.Properties(new Entry { Path = path, Name = "maße.png" }));
-      Assert.AreEqual("maße.png", Value(picture, "Name"));
-      Assert.AreEqual(folder.Path, Value(picture, "Ort"));
-      StringAssert.EndsWith(" Bytes", Value(picture, "Größe"));
-      Assert.That(Value(picture, "Art"), Is.Not.Null.And.Not.Empty);
-      Assert.That(Value(picture, "Rechte"), Is.Not.Null.And.Not.Empty);
-
-      L.English = true;
-      var dir = Wait(Previews.Properties(new Entry { Path = folder.Path, IsFolder = true }));
-      Assert.That(Value(dir, "Type"), Is.Not.Null.And.Not.Empty);
-      Assert.IsNull(Value(dir, "Size"));
-      Assert.AreEqual(Trouble.NotFound, Fails(Previews.Properties(new Entry { Path = folder["fehlt"] })));
-    }
-
-    [Test] public void Knows_what_runs_code() {
-      var sh = Write("run.sh", Encoding.ASCII.GetBytes("#!/bin/sh\necho hi\n"));
-      var desktop = Write("app.desktop", Encoding.ASCII.GetBytes("[Desktop Entry]\nName=X\n"));
-      var elf = Write("binfile", new byte[] { 0x7F, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0 });
-      var txt = Write("safe.txt", Encoding.ASCII.GetBytes("hello\n"));
-      Assert.IsTrue(Previews.IsRisky(sh));
-      Assert.IsTrue(Previews.IsRisky(desktop));
-      Assert.IsTrue(Previews.IsRisky(elf));
-      Assert.IsFalse(Previews.IsRisky(txt));
-      Assert.IsFalse(Previews.IsRisky("/"));
-    }
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+      const string inside = "C:\\b.txt\\", root = "C:\\", program = "C:\\b.exe\\";
+      // Windows leaves dots and spaces at the end out.
+      var odd = new[] { "a.exe.", "a.exe. ." };
+#else
+      const string inside = "/b.txt/", root = "/", program = "/b.exe/";
+      var odd = new[] { "a.desktop", "a.run", "a.AppImage" };
 #endif
+      foreach (var name in new[] { "a.exe", "a.EXE", "a.txt.bat", "x.lnk", "x.ps1", "x.iso", "x.url", "x.reg", "x.vhdx", "x.gadget", "x.ahk", "x.rb", "x.lua", "x.WSB", "x.docm", "x.xlsm", "x.xlsb", "x.iqy", "x.vsto", "x.mjs", "x.sln", "x.sh", "x.jar" }.Concat(odd)) Assert.IsTrue(Previews.IsRisky(inside + name), name);
+      foreach (var name in new[] { "a.txt", "exe", "a.png", "a.pdf", "a.mp4", "a.docx", "a.xlsx", "a.pptx", "a.odt", "a.cs", "a.json", "a.html", "a.exe.txt", "LIESMICH" }) Assert.IsFalse(Previews.IsRisky(program + name), name);
+      Assert.IsFalse(Previews.IsRisky(root));
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // Here the name need not say it.
+      var elf = Write("binfile", new byte[] { 0x7F, (byte)'E', (byte)'L', (byte)'F', 0, 0, 0, 0 });
+      var script = Write("skript", Encoding.ASCII.GetBytes("#!/bin/sh\necho hi\n"));
+      var text = Write("safe.txt", Encoding.ASCII.GetBytes("hello\n"));
+      Assert.AreEqual((true, true, false), (Previews.IsRisky(elf), Previews.IsRisky(script), Previews.IsRisky(text)));
+      Linux.CreateSymlink(folder["harmlos.txt"], elf);
+      Assert.IsTrue(Previews.IsRisky(folder["harmlos.txt"]), "a link to a program");
+      Linux.CreateSymlink(folder["harmlos.png"], Write("start.desktop", Encoding.ASCII.GetBytes("[Desktop Entry]\nName=X\n")));
+      Assert.IsTrue(Previews.IsRisky(folder["harmlos.png"]), "a link to something with another ending");
+      Linux.CreateSymlink(folder["nirgends.txt"], folder["fehlt"]);
+      Assert.IsFalse(Previews.IsRisky(folder["nirgends.txt"]));
+      Linux.SetMode(text, 0x1ED /* 0755 */);
+      Assert.IsTrue(Previews.IsRisky(text), "may be run");
+#endif
+    }
 
     [Test] public void Only_notes_what_would_be_opened_when_asked_to() {
       var log = folder["geöffnet.log"];

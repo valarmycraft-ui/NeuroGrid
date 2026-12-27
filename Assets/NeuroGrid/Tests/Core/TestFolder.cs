@@ -60,6 +60,9 @@ namespace NeuroGrid.Tests {
 
     public string At(params string[] names) => Path + Paths.SepText + string.Join(Paths.SepText, names);
 
+    /// <summary>What is further below, for File: "a\\b" on Windows, "a/b" on Linux.</summary>
+    public static string Under(params string[] names) => string.Join(Paths.SepText, names);
+
     public string Folder(params string[] names) {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var path = Path;
@@ -136,20 +139,27 @@ namespace NeuroGrid.Tests {
     }
 
     public void Dispose() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Remove(Path);
-#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-      if (!string.IsNullOrEmpty(sandboxDir)) Remove(sandboxDir);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // The next test that deletes something would make the folder for these notes anew.
+      if (TempNotes.notesHome is { } notes && Linux.IsSameOrInside(notes, Path)) TempNotes.notesHome = null;
+      foreach (var folder in new[] { Path, sandboxDir }) {
+        // Something that is just ending may still add a file.
+        for (var end = Stopwatch.StartNew(); !Remove(folder) && end.ElapsedMilliseconds < 2000;) Thread.Sleep(20);
+      }
       Linux.TestWriteRoot = prevWriteRoot;
       LinuxTrash.TestHomeTrash = prevHomeTrash;
       Environment.SetEnvironmentVariable("XDG_DATA_HOME", prevDataHome);
       Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", prevConfigHome);
       Environment.SetEnvironmentVariable("NEUROGRID_DATA", prevNeuroGridData);
       Environment.SetEnvironmentVariable("NEUROGRID_OPEN", prevOpen);
+      foreach (var folder in new[] { Path, sandboxDir }) Assert.IsFalse(Directory.Exists(folder), folder + " blieb zurück");
 #endif
     }
 
-    static void Remove(string folder) {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    static void Remove(string folder) {
       Listing listing;
       try {
         listing = Disk.List(folder, CancellationToken.None).Result;
@@ -159,27 +169,33 @@ namespace NeuroGrid.Tests {
       foreach (var file in listing.Files) DeleteFileW(Paths.Raw(file.Path));
       foreach (var inside in listing.Folders) if (inside.IsLink) RemoveDirectoryW(Paths.Raw(inside.Path)); else Remove(inside.Path);
       RemoveDirectoryW(Paths.Raw(folder));
-#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-      try { Linux.SetMode(folder, 0x1ED /* 0755 */); } catch { }
-      Listing listing;
-      try {
-        listing = Disk.List(folder, CancellationToken.None).Result;
-      } catch {
-        return;
-      }
-      foreach (var file in listing.Files) {
-        try { System.IO.File.Delete(file.Path); } catch { }
-      }
-      foreach (var inside in listing.Folders) {
-        if (inside.IsLink) {
-          try { System.IO.File.Delete(inside.Path); } catch { }
-        } else {
-          Remove(inside.Path);
-        }
-      }
-      try { Directory.Delete(folder, false); } catch { }
-#endif
     }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>
+    /// False if something is left. Reads by itself, because Disk.List keeps unfinished copies to itself. Never follows a link: the folder is opened without,
+    /// and unlink takes the link and not where it leads.
+    /// </summary>
+    static bool Remove(string folder) {
+      try {
+        // It may be locked.
+        Linux.SetMode(folder, 0x1C0 /* 0700 */);
+      } catch (Fail) {
+        // A name that is no text.
+      }
+      var inside = new System.Collections.Generic.List<(string Path, bool IsFolder)>();
+      using (var reader = new FolderReader()) {
+        if (!reader.OpenAt(Linux.AT_FDCWD, folder)) return reader.Error == Linux.ENOENT;
+        while (reader.Next()) inside.Add((Paths.Join(folder, reader.Name.ToString()), reader.IsFolder && !reader.IsLink));
+      }
+      foreach (var (path, isFolder) in inside) if (isFolder) Remove(path); else Unlink(path, 0);
+      return Unlink(folder, Linux.AT_REMOVEDIR);
+    }
+
+    static unsafe bool Unlink(string path, int flags) {
+      fixed (byte* p = Linux.ToBytesZ(path)) return unlinkat(Linux.AT_FDCWD, p, flags) == 0;
+    }
+    [DllImport(Linux.LibC, SetLastError = true)] static extern unsafe int unlinkat(int folder, byte* path, int flags);
+#endif
 
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern int GetLongPathNameW(string path, [Out] char[] text, int length);

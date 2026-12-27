@@ -6,6 +6,9 @@ using System.Linq;
 using System.Text;
 using NeuroGrid.Core;
 using NUnit.Framework;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using Win32 = NeuroGrid.Core.Linux;
+#endif
 
 namespace NeuroGrid.Tests {
   public class ArchiveTests : JobCase {
@@ -36,7 +39,6 @@ namespace NeuroGrid.Tests {
 
     [Test] public void Packs_and_unpacks() {
       at.Folder("q", "leer");
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Put("q\\ä 日本.txt", new string('x', 100_000));
       Put("q\\nichts", "");
       at.Folder("andere", "q");
@@ -61,31 +63,6 @@ namespace NeuroGrid.Tests {
       Assert.AreEqual(At("alles"), Good(jobs.Unzip(At("ziel", "alles.zip"), at.Path)).Results.Single());
       Assert.AreEqual(("leer nichts ä 日本.txt", "zwei.txt"), (List("alles", "q"), List("alles", "q (2)")));
       Assert.AreEqual((100_000, time, "netz"), (Read("alles", "q", "ä 日本.txt").Length, File.GetLastWriteTimeUtc(At("alles", "q", "ä 日本.txt")), Attached(At("alles", "q", "ä 日本.txt"), Win32.ZoneStream)));
-#else
-      Put(At("q", "ä 日本.txt"), new string('x', 100_000));
-      Put(At("q", "nichts"), "");
-      at.Folder("andere", "q");
-      Put(At("andere", "q", "zwei.txt"), "zwei.txt");
-      at.Junction(At("q", "verweis"), At("andere"));
-      var time = new DateTime(2010, 5, 6, 7, 8, 10, DateTimeKind.Utc);
-      File.SetLastWriteTimeUtc(At("q", "ä 日本.txt"), time);
-      Directory.SetLastWriteTimeUtc(At("q", "leer"), time);
-      var jobs = MakeWithBin(1 << 20);
-      var job = Bad(jobs.Zip(new[] { At("q"), At("andere", "q") }, Target, "alles"), JobState.Partly);
-      StringAssert.Contains("verweis", job.Problems.Single());
-      Assert.AreEqual((At("ziel", "alles.zip"), 100_008L, 100_008L, 7), (job.Results.Single(), job.TotalBytes, job.DoneBytes, job.DoneItems));
-      Assert.Less(new FileInfo(At("ziel", "alles.zip")).Length, 3000);
-
-      var list = Archives.Read(At("ziel", "alles.zip")).Result;
-      Assert.AreEqual((3, 100_008L, ""), (list.Files, list.Bytes, list.Problem));
-      Assert.AreEqual("q q (2) q (2)/zwei.txt q/leer q/nichts q/ä 日本.txt", string.Join(" ", list.Entries.Select(entry => entry.Path).OrderBy(path => path, StringComparer.Ordinal)));
-      var one = list.Entries.Single(entry => entry.Name == "ä 日本.txt");
-      Assert.AreEqual((time, 100_000L, false), (one.Modified, one.Size, one.IsFolder));
-
-      Assert.AreEqual(At("alles"), Good(jobs.Unzip(At("ziel", "alles.zip"), at.Path)).Results.Single());
-      Assert.AreEqual(("leer nichts ä 日本.txt", "zwei.txt"), (List("alles", "q"), List("alles", "q (2)")));
-      Assert.AreEqual((100_000, time), (Read("alles", "q", "ä 日本.txt").Length, File.GetLastWriteTimeUtc(At("alles", "q", "ä 日本.txt"))));
-#endif
       Assert.AreEqual(time, Directory.GetLastWriteTimeUtc(At("alles", "q", "leer")));
       // Again, next to it, and undone into the bin.
       Assert.AreEqual(At("alles (2)"), Good(jobs.Unzip(At("ziel", "alles.zip"), at.Path)).Results.Single());
@@ -122,6 +99,34 @@ namespace NeuroGrid.Tests {
       Patch("zu.zip", 0, 8, 1);
       StringAssert.Contains("Kennwort", Bad(Make().Unzip(At("zu.zip"), Target)).Message);
       Assert.AreEqual("bunt", List("ziel"));
+    }
+#else
+    [Test] public void Leaves_out_what_Linux_cannot_have_and_says_so() {
+      var tooLong = new string('ä', 128);
+      Pack("bunt.zip", ("con.txt", "1"), ("ab:strom", "2"), ("punkt.", "3"), ("gut/a.txt", "4"), ("GUT/A.TXT", "5"), ("gut", "6"), ("b.txt", "7"), ("b.txt/c.txt", "8"), ("./d//e.txt", "9"), ("link", "gut/a.txt"), ("geheim", "?"),
+        ("gut/a.txt", "10"), (tooLong, "11"), ("nul\0.txt", "12"));
+      Patch("bunt.zip", 9, 5, 3);
+      Patch("bunt.zip", 9, 41, 0xA1);
+      Patch("bunt.zip", 10, 8, 1);
+      var job = Bad(Make().Unzip(At("bunt.zip"), Target), JobState.Partly);
+      // What Windows could not have is all there, also two names that differ only in upper and lower case.
+      Assert.AreEqual((7, "GUT ab:strom b.txt con.txt d gut punkt.", "4", "5", "e.txt"), (job.Problems.Count, List("ziel", "bunt"), Read("ziel", "bunt", "gut", "a.txt"), Read("ziel", "bunt", "GUT", "A.TXT"), List("ziel", "bunt", "d")), string.Join("\n", job.Problems));
+      foreach (var (n, about) in new[] { (0, "„gut“"), (1, "„b.txt/c.txt“"), (2, "Verknüpfungen"), (3, "Kennwort"), (4, "doppelt"), (5, "zu lang"), (6, "Nullzeichen") }) StringAssert.Contains(about, job.Problems[n]);
+      Assert.IsTrue(Archives.Read(At("bunt.zip")).Result.Entries[10].Encrypted);
+
+      Pack("zu.zip", ("geheim", "?"));
+      Patch("zu.zip", 0, 8, 1);
+      StringAssert.Contains("Kennwort", Bad(Make().Unzip(At("zu.zip"), Target)).Message);
+      Assert.AreEqual("bunt", List("ziel"));
+    }
+
+    [Test] public void Keeps_a_backslash_in_a_name() {
+      at.Folder("q");
+      File.WriteAllText(At("q", "a\\b.txt"), "eins");
+      var jobs = Make();
+      Good(jobs.Zip(One(At("q")), Target, "x"));
+      Good(jobs.Unzip(At("ziel", "x.zip"), Target));
+      Assert.AreEqual(("a\\b.txt", "eins"), (List("ziel", "x", "q"), Read("ziel", "x", "q", "a\\b.txt")));
     }
 #endif
 
@@ -213,23 +218,15 @@ namespace NeuroGrid.Tests {
       Put("zu.txt");
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       using var held = new FileStream(At("zu.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+#else
+      // Nobody can keep others from reading here, but rights can.
+      at.Lock(At("zu.txt"), true);
+#endif
       var job = Bad(Make().Zip(new[] { At("a.txt"), At("zu.txt"), At("fehlt") }, Target, "x.ZIP"), JobState.Partly);
       Assert.AreEqual((2, "a.txt"), (job.Problems.Count, Archives.Read(At("ziel", "x.ZIP")).Result.Entries.Single().Path));
       Bad(Make().Zip(new[] { At("zu.txt") }, Target, "y"));
       Assert.AreEqual("x.ZIP", List("ziel"));
       Assert.Throws<FileTrouble>(() => Make().Zip(One(At("a.txt")), Target, "a/b"));
-#else
-      Linux.SetMode(At("zu.txt"), 0);
-      try {
-        var job = Bad(Make().Zip(new[] { At("a.txt"), At("zu.txt"), At("fehlt") }, Target, "x.ZIP"), JobState.Partly);
-        Assert.AreEqual((2, "a.txt"), (job.Problems.Count, Archives.Read(At("ziel", "x.ZIP")).Result.Entries.Single().Path));
-        Bad(Make().Zip(new[] { At("zu.txt") }, Target, "y"));
-        Assert.AreEqual("x.ZIP", List("ziel"));
-        Assert.Throws<FileTrouble>(() => Make().Zip(One(At("a.txt")), Target, "a/b"));
-      } finally {
-        Linux.SetMode(At("zu.txt"), 0x1A4);
-      }
-#endif
     }
   }
 }
