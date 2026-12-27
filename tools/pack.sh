@@ -161,6 +161,8 @@ fi
 # Workaround for NVIDIA + Wayland + Vulkan explicit sync error (wp_linux_drm_syncobj_manager_v1: surface already exists).
 if [[ -n "${WAYLAND_DISPLAY:-}" && -e /dev/nvidia0 && -z "${__NV_DISABLE_EXPLICIT_SYNC+x}" ]]; then
   export __NV_DISABLE_EXPLICIT_SYNC=1
+  # NeuroGrid entfernt beides wieder für Programme, die es startet.
+  export NEUROGRID_SET_NV_SYNC=1
 fi
 export NEUROGRID_APPIMAGE_ENV="1"
 exec "$HERE/usr/bin/NeuroGrid" "${args[@]}"

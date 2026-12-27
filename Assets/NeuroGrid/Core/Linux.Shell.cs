@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -51,6 +52,8 @@ namespace NeuroGrid.Core {
       }
       if (hasOrigLd) env["LD_LIBRARY_PATH"] = origLd;
       else env.Remove("LD_LIBRARY_PATH");
+      // AppRun sets this only for NeuroGrid, and only if the user has not.
+      if (env.Remove("NEUROGRID_SET_NV_SYNC")) env.Remove("__NV_DISABLE_EXPLICIT_SYNC");
     }
 
     /// <summary>Opens a file with its default Linux application via xdg-open (no shell, clean env).</summary>
@@ -187,30 +190,15 @@ namespace NeuroGrid.Core {
       return (process.ExitCode, output, errText);
     }
 
-    /// <summary>Creates a thumbnail via pdftoppm (PDF) or ffmpeg (images/video). Returns RGBA bytes top-down, or null.</summary>
-    public static byte[] ToolPreview(string path, FileKind kind, int pixels, CancellationToken stop) {
-      if (HasRawBytes(path)) return null;
-      if (kind == FileKind.Pdf) {
-        var pdftoppm = FindTool("pdftoppm");
-        if (pdftoppm == null) return null;
-        var tempBase = Path.Combine(Path.GetTempPath(), "neurogrid-pdf-" + Guid.NewGuid().ToString("N"));
-        try {
-          var (code, _, _) = RunTool("pdftoppm", new[] { "-png", "-f", "1", "-l", "1", "-scale-to", pixels.ToString(), "-singlefile", path, tempBase }, 12000, stop);
-          var pngPath = tempBase + ".png";
-          if (code != 0 || !File.Exists(pngPath)) return null;
-          // Return PNG bytes tagged? Caller handles via ffmpeg or ImageConversion.
-          return File.ReadAllBytes(pngPath);
-        } finally {
-          try { File.Delete(tempBase + ".png"); } catch { }
-        }
-      }
-      return null;
-    }
+    /// <summary>For all tools of one preview together, in milliseconds. A little less than Previews waits, so that the tool ends first and its type of file is not taken for one that hangs.</summary>
+    internal static int PreviewPatience = 7000;
 
     /// <summary>Decodes an image, video frame, or PDF first page to raw RGBA pixels using ffmpeg/pdftoppm.</summary>
     public static byte[] RenderPreviewRgba(string path, FileKind kind, int maxPixels, out int width, out int height, CancellationToken stop) {
       width = height = 0;
-      if (HasRawBytes(path)) return null;
+      if (!CanRead(path)) return null;
+      var watch = Stopwatch.StartNew();
+      int Left() => Math.Max(1, PreviewPatience - (int)watch.ElapsedMilliseconds);
       string source = path;
       string tempPng = null;
       try {
@@ -218,18 +206,13 @@ namespace NeuroGrid.Core {
           if (!HasTool("pdftoppm")) return null;
           var tempBase = Path.Combine(Path.GetTempPath(), "neurogrid-pdf-" + Guid.NewGuid().ToString("N"));
           tempPng = tempBase + ".png";
-          var (pdfCode, _, _) = RunTool("pdftoppm", new[] { "-png", "-f", "1", "-l", "1", "-scale-to", maxPixels.ToString(), "-singlefile", path, tempBase }, 12000, stop);
+          var (pdfCode, _, _) = RunTool("pdftoppm", new[] { "-png", "-f", "1", "-l", "1", "-scale-to", maxPixels.ToString(), "-singlefile", path, tempBase }, Left(), stop);
           if (pdfCode != 0 || !File.Exists(tempPng)) return null;
           source = tempPng;
         }
         if (!HasTool("ffmpeg") || !HasTool("ffprobe")) return null;
 
-        // Probe original dimensions first so -vf scale=W:H needs no quotes or commas (Mono's ArgumentList strips quotes/backslashes on Linux).
-        var filter = ComputeScaleFilter(source, maxPixels, stop);
-        var args = filter != null
-          ? new[] { "-nostdin", "-protocol_whitelist", "file,pipe", "-loglevel", "error", "-i", source, "-frames:v", "1", "-vf", filter, "-f", "image2pipe", "-vcodec", "bmp", "pipe:1" }
-          : new[] { "-nostdin", "-protocol_whitelist", "file,pipe", "-loglevel", "error", "-i", source, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "bmp", "pipe:1" };
-        var (code, pngBytes, _) = RunTool("ffmpeg", args, 12000, stop);
+        var (code, pngBytes, _) = RunTool("ffmpeg", ToolBasics.Concat(new[] { "-i", source, "-frames:v", "1", "-vf", ScaleFilter(maxPixels), "-f", "image2pipe", "-vcodec", "bmp", "pipe:1" }).ToArray(), Left(), stop);
         if (code != 0 || pngBytes == null || pngBytes.Length < 54) return null;
         return DecodeBmpToRgba(pngBytes, out width, out height);
       } finally {
@@ -239,23 +222,13 @@ namespace NeuroGrid.Core {
       }
     }
 
-    static string ComputeScaleFilter(string source, int maxPixels, CancellationToken stop) {
-      var (pCode, pOut, _) = RunTool("ffprobe", new[] {
-        "-v", "error", "-protocol_whitelist", "file,pipe",
-        "-select_streams", "v:0", "-show_entries", "stream=width,height",
-        "-of", "csv=p=0:s=x", source
-      }, 5000, stop);
-      if (pCode != 0 || pOut == null || pOut.Length == 0) return null;
-      var text = Encoding.ASCII.GetString(pOut).Trim();
-      var sep = text.IndexOf('x');
-      if (sep <= 0) return null;
-      if (!int.TryParse(text.Substring(0, sep).Trim(), out var iw) || !int.TryParse(text.Substring(sep + 1).Split('\n')[0].Trim(), out var ih)) return null;
-      if (iw <= 0 || ih <= 0) return null;
-      if (iw <= maxPixels && ih <= maxPixels) return null;
-      var scale = Math.Min((double)maxPixels / iw, (double)maxPixels / ih);
-      var tw = Math.Max(1, (int)Math.Round(iw * scale));
-      var th = Math.Max(1, (int)Math.Round(ih * scale));
-      return $"scale={tw}:{th}";
+    /// <summary>
+    /// Makes a picture smaller but never larger, and its pixels square. ffmpeg has to calculate this itself: it first turns what was taken on its side, as phones do,
+    /// and only then knows width and height.
+    /// </summary>
+    static string ScaleFilter(int maxPixels) {
+      var share = $"min(1\\,min({maxPixels}/(iw*sar)\\,{maxPixels}/ih))";
+      return $"scale=w=max(1\\,round(iw*sar*{share})):h=max(1\\,round(ih*{share}))";
     }
 
     static byte[] DecodeBmpToRgba(byte[] bmp, out int width, out int height) {
@@ -298,15 +271,10 @@ namespace NeuroGrid.Core {
     /// <summary>Extracts media/document details using ffprobe without shell or network access.</summary>
     public static List<(string Name, string Value)> ProbeDetails(string path, FileKind kind, CancellationToken stop) {
       var list = new List<(string, string)>();
-      if (HasRawBytes(path) || !HasTool("ffprobe")) return list;
       if (kind != FileKind.Picture && kind != FileKind.Film && kind != FileKind.Sound) return list;
       try {
-        var (code, stdout, _) = RunTool("ffprobe", new[] {
-          "-v", "error", "-protocol_whitelist", "file,pipe",
-          "-print_format", "json", "-show_format", "-show_streams", path
-        }, 6000, stop);
-        if (code != 0 || stdout == null || stdout.Length == 0) return list;
-        var json = JObject.Parse(Encoding.UTF8.GetString(stdout));
+        var json = Probe(path, 6000, stop);
+        if (json == null) return list;
         void Add(string name, string value) {
           if (!string.IsNullOrEmpty(value)) list.Add((name, value.Length > 300 ? value.Substring(0, 300) + " …" : value));
         }
@@ -315,7 +283,8 @@ namespace NeuroGrid.Core {
           foreach (var s in streams) {
             var type = (string)s["codec_type"];
             if (type == "video" && s["width"] != null && s["height"] != null) {
-              Add(L.T("Maße", "Dimensions"), $"{s["width"]} × {s["height"]}");
+              var (width, height) = MediaInfo.Shown(s, false);
+              Add(L.T("Maße", "Dimensions"), $"{width} × {height}");
               break;
             }
           }

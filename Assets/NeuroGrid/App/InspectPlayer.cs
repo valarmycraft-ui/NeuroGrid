@@ -5,11 +5,7 @@ using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.Video;
 #if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-using System.Diagnostics;
-using System.Globalization;
-using System.IO;
 using System.Threading;
-using Newtonsoft.Json.Linq;
 #endif
 using Object = UnityEngine.Object;
 
@@ -56,6 +52,9 @@ namespace NeuroGrid.App {
     public double Length { get; private set; }
     public double Position => State is PlayerState.Off or PlayerState.Opening ? 0 : seekTo >= 0 ? seekTo : video != null ? video.time : source.time;
     public bool CanSeek => Length > 0 && State is PlayerState.Playing or PlayerState.Paused && (video == null || video.canSetTime);
+
+    /// <summary>Whether the volume matters. Nobody asks Windows.</summary>
+    public bool HasSound => true;
 
     public float Share {
       get => Length > 0 ? Mathf.Clamp01((float)(Position / Length)) : 0;
@@ -289,44 +288,60 @@ namespace NeuroGrid.App {
   enum PlayerState { Off, Opening, Playing, Paused }
 
   /// <summary>
-  /// Linux media player using installed ffmpeg/ffprobe over pipes (no shell, no network protocols, clean AppImage env).
-  /// Unity's VideoPlayer lacks H.264 on Linux, so films stream raw RGBA frames (max 1280 px wide) into a Texture2D.
+  /// Plays one sound or film with the installed ffmpeg, and only when it is told to. Unity's VideoPlayer cannot read H.264 on Linux, so a film comes as raw
+  /// pictures and its sound separately. The sound tells the time for the pictures; without one the clock runs by itself.
   /// </summary>
   sealed class InspectPlayer : IDisposable {
     const float Patience = 15;
-    const int MaxVideoWidth = 1280;
+    /// <summary>For ffprobe, in milliseconds. A drive that slept needs some seconds.</summary>
+    const int ProbePatience = 12_000;
 
     AudioSource source;
-    InspectDecoder decoder;
+    SoundReader sound;
     AudioClip clip;
-    Texture2D frameTex;
-    Process videoProc;
-    byte[] pendingFrame;
-    readonly object frameGate = new object();
-    volatile bool hasPendingFrame;
-    int frameW, frameH, turn;
-    double fps = 25, position, length;
-    float volume = -1, opening, frameTimer;
+    MediaInfo info;
+    FilmReader pictures;
+    Texture2D film;
+    CancellationTokenSource stop;
+    readonly FilmClock time = new FilmClock();
+    /// <summary>Counts up with everything played, so that late answers are ignored.</summary>
+    int turn;
+    float volume = -1, opening;
+    /// <summary>Where the readers of the film began, and where the user pulled it to meanwhile, -1 for nowhere.</summary>
+    double from, seekTo = -1;
+    /// <summary>The film has begun at `from`; it is held because the pictures do not keep up; its sound was started before.</summary>
+    bool rolling, held, sounding;
     string clock = "", path;
     int clockSecond = -1;
-    bool isFilmMode;
+    bool isFilm;
     readonly float[] spectrum = new float[512];
 
     public PlayerState State { get; private set; }
+    /// <summary>Why it did not work, or only without sound. Null if it did.</summary>
     public Func<string> Problem { get; private set; }
-    public Texture Texture => frameTex;
-    public int Turn { get; private set; }
+    /// <summary>The moving picture, null for sounds and until it is there.</summary>
+    public Texture Texture => film;
+    /// <summary>How far that has to be turned clockwise. ffmpeg has done that already.</summary>
+    public int Turn => 0;
+    /// <summary>After another State, Problem or Texture.</summary>
     public event Action Changed;
 
-    public double Length => length;
-    public double Position => State is PlayerState.Off or PlayerState.Opening ? 0 : isFilmMode ? position : source != null ? source.time : 0;
-    public bool CanSeek => !isFilmMode && length > 0 && State is PlayerState.Playing or PlayerState.Paused;
+    /// <summary>Seconds, 0 if unknown.</summary>
+    public double Length { get; private set; }
+    public double Position => State is PlayerState.Off or PlayerState.Opening ? 0 : !isFilm ? source.time : seekTo >= 0 ? seekTo : Length > 0 ? Math.Min(time.Now, Length) : time.Now;
+    public bool CanSeek => Length > 0 && State is PlayerState.Playing or PlayerState.Paused;
+    /// <summary>Whether the volume matters.</summary>
+    public bool HasSound => info == null || info.HasSound && sound != null;
 
     public float Share {
-      get => length > 0 ? Mathf.Clamp01((float)(Position / length)) : 0;
+      get => Length > 0 ? Mathf.Clamp01((float)(Position / Length)) : 0;
       set {
-        if (!CanSeek || source == null) return;
-        source.time = (float)Math.Max(0, Math.Min(value * length, length - 0.3));
+        if (!CanSeek) return;
+        // The very end would stop it.
+        var to = Math.Max(0, Math.Min(value * Length, Length - 0.3));
+        if (!isFilm) source.time = (float)to;
+        else if (rolling) Begin(to);
+        else seekTo = to;
       }
     }
 
@@ -337,13 +352,15 @@ namespace NeuroGrid.App {
         if (source != null) source.volume = Loudness;
       }
     }
+    /// <summary>As ears hear it.</summary>
     float Loudness => Volume * Volume;
 
+    /// <summary>"0:12 / 3:45".</summary>
     public string Clock {
       get {
         if (State is PlayerState.Off or PlayerState.Opening) return "";
         var second = (int)Position;
-        if (second != clockSecond) (clockSecond, clock) = (second, Format.Duration(TimeSpan.FromSeconds(second)) + (length > 0 ? " / " + Format.Duration(TimeSpan.FromSeconds((int)length)) : ""));
+        if (second != clockSecond) (clockSecond, clock) = (second, Format.Duration(TimeSpan.FromSeconds(second)) + (Length > 0 ? " / " + Format.Duration(TimeSpan.FromSeconds((int)Length)) : ""));
         return clock;
       }
     }
@@ -355,48 +372,61 @@ namespace NeuroGrid.App {
         (source.playOnAwake, source.spatialBlend) = (false, 0);
       }
       source.volume = Loudness;
-      (this.path, isFilmMode, opening, position, length) = (path, isFilm, 0, 0, 0);
-      (Problem, clockSecond, Turn, frameTimer) = (null, -1, 0, 0);
+      (this.path, this.isFilm, opening) = (path, isFilm, 0);
+      (Problem, clockSecond, Length) = (null, -1, 0);
+      if (!MediaInfo.CanPlay) {
+        Fail(() => L.T("Zum Abspielen fehlen ffmpeg/ffprobe. Öffne die Datei im Programm.", "ffmpeg/ffprobe are needed to play this. Open the file in an app."));
+        return;
+      }
       Set(PlayerState.Opening);
-      if (isFilm) _ = OpenFilm(turn, path);
-      else decoder = new InspectDecoder(path);
+      if (isFilm) _ = OpenFilm(turn);
+      else sound = new SoundReader(path);
     }
 
     public void Toggle() {
       if (State == PlayerState.Playing) {
-        if (!isFilmMode && source != null) source.Pause();
+        RunSound(false);
         Set(PlayerState.Paused);
       } else if (State == PlayerState.Paused) {
-        if (!isFilmMode && source != null) source.UnPause();
+        if (!isFilm || rolling && !held) RunSound(true);
         Set(PlayerState.Playing);
       } else if (State == PlayerState.Opening) Stop();
     }
 
+    /// <summary>Goes on where it was.</summary>
+    void RunSound(bool on) {
+      if (clip == null) return;
+      if (!on) source.Pause();
+      else if (sounding) source.UnPause();
+      else source.Play();
+      sounding |= on;
+    }
+
+    /// <summary>Ends it and closes the file.</summary>
     public void Stop() {
       turn++;
       var before = State;
-      if (source != null) { source.Stop(); source.clip = null; }
-      decoder?.Dispose();
-      decoder = null;
-      if (clip != null) { Object.Destroy(clip); clip = null; }
-      KillVideo();
-      var tex = frameTex;
-      frameTex = null;
-      lock (frameGate) { pendingFrame = null; hasPendingFrame = false; }
+      stop?.Cancel();
+      CloseReaders();
+      var texture = film;
+      (stop, info, film, seekTo) = (null, null, null, -1);
       State = PlayerState.Off;
       Problem = null;
       if (before != PlayerState.Off) Changed?.Invoke();
-      if (tex != null) Object.Destroy(tex);
+      // Now nobody shows it any more.
+      if (texture != null) Object.Destroy(texture);
       if (Ng.Sound != null) Ng.Sound.Hushed = false;
     }
 
-    void KillVideo() {
-      try {
-        var p = videoProc;
-        videoProc = null;
-        if (p != null && !p.HasExited) p.Kill();
-        p?.Dispose();
-      } catch { }
+    void CloseReaders() {
+      if (source != null) {
+        source.Stop();
+        source.clip = null;
+      }
+      sound?.Dispose();
+      pictures?.Dispose();
+      if (clip != null) Object.Destroy(clip);
+      (sound, pictures, clip, rolling, held, sounding) = (null, null, null, false, false, false);
     }
 
     void Set(PlayerState state) {
@@ -411,160 +441,127 @@ namespace NeuroGrid.App {
       Changed?.Invoke();
     }
 
-    static string FindExe(string name) {
-      var env = Environment.GetEnvironmentVariable("PATH") ?? "/usr/local/bin:/usr/bin:/bin";
-      foreach (var d in env.Split(':')) {
-        if (string.IsNullOrEmpty(d)) continue;
-        var p = Path.Combine(d, name);
-        if (File.Exists(p)) return p;
+    static string NoAnswer() => L.T("Der Datenträger antwortet nicht", "The drive does not answer");
+
+    // --- Films ---
+
+    async Task OpenFilm(int mine) {
+      var file = path;
+      stop = new CancellationTokenSource();
+      var token = stop.Token;
+      MediaInfo found = null;
+      try {
+        found = await Task.Run(() => MediaInfo.Read(file, ProbePatience, token));
+      } catch (FileTrouble trouble) {
+        if (mine == turn && trouble.Kind == Trouble.Unreachable) {
+          Fail(NoAnswer);
+          return;
+        }
+      } catch (Exception error) {
+        Debug.LogException(error);
       }
-      return null;
-    }
-
-    static string JoinArgs(params string[] args) {
-      var sb = new System.Text.StringBuilder();
-      for (var i = 0; i < args.Length; i++) {
-        if (i > 0) sb.Append(' ');
-        sb.Append('\'').Append((args[i] ?? "").Replace("'", "'\\''")).Append('\'');
-      }
-      return sb.ToString();
-    }
-
-    static ProcessStartInfo ToolStartInfo(string exe, params string[] args) {
-      var info = new ProcessStartInfo { FileName = exe, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, Arguments = JoinArgs(args) };
-      CleanAppImageEnv(info);
-      return info;
-    }
-
-    static void CleanAppImageEnv(ProcessStartInfo info) {
-      var env = info.Environment;
-      if (!env.ContainsKey("NEUROGRID_APPIMAGE_ENV") && !env.ContainsKey("APPIMAGE") && !env.ContainsKey("APPDIR")) return;
-      var hasOrig = env.TryGetValue("NEUROGRID_ORIG_LD_LIBRARY_PATH", out var orig);
-      foreach (var k in new[] { "APPIMAGE", "APPDIR", "OWD", "ARGV0", "APPIMAGE_EXTRACT_AND_RUN", "NEUROGRID_APPIMAGE_ENV", "NEUROGRID_ORIG_LD_LIBRARY_PATH" }) env.Remove(k);
-      if (hasOrig) env["LD_LIBRARY_PATH"] = orig;
-      else env.Remove("LD_LIBRARY_PATH");
-    }
-
-    async Task OpenFilm(int mine, string file) {
-      var ffmpeg = FindExe("ffmpeg");
-      var ffprobe = FindExe("ffprobe");
-      if (ffmpeg == null || ffprobe == null) {
-        if (mine == turn) Fail(() => L.T("Für Filmwiedergabe fehlen ffmpeg/ffprobe. Öffne die Datei im Programm.", "ffmpeg/ffprobe are needed for film playback. Open the file in an app."));
-        return;
-      }
-
-      int w = 0, h = 0, angle = 0;
-      double dur = 0, rate = 24;
-      await Task.Run(() => {
-        try {
-          var info = ToolStartInfo(ffprobe, "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-print_format", "json", "-show_format", "-show_streams", file);
-          using var p = Process.Start(info);
-          if (p == null) return;
-          var jsonText = p.StandardOutput.ReadToEnd();
-          p.WaitForExit(5000);
-          var json = JObject.Parse(jsonText);
-          var s = json["streams"]?[0];
-          if (s != null) {
-            w = (int?)s["width"] ?? 0;
-            h = (int?)s["height"] ?? 0;
-            var rStr = (string)s["avg_frame_rate"] ?? "";
-            var parts = rStr.Split('/');
-            if (parts.Length == 2 && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var num) &&
-                double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var den) && den > 0 && num > 0) {
-              rate = Math.Clamp(num / den, 5, 60);
-            }
-          }
-          if (double.TryParse((string)json["format"]?["duration"], NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && d > 0) dur = d;
-          angle = InspectDecoder.TurnOf(file);
-        } catch { }
-      });
-
       if (mine != turn) return;
-      if (w <= 0 || h <= 0) {
+      if (found == null || found.Width == 0) {
         Fail(() => L.T("Film konnte nicht gelesen werden. Öffne ihn im Programm.", "Could not read this film. Open it in an app."));
         return;
       }
+      info = found;
+      Length = info.Length;
+      Begin(0);
+    }
 
-      var scale = Math.Min(1.0, (double)MaxVideoWidth / w);
-      frameW = Math.Max(2, ((int)(w * scale)) & ~1);
-      frameH = Math.Max(2, ((int)(h * scale)) & ~1);
-      fps = rate;
-      length = dur;
-      Turn = angle;
-      frameTex = new Texture2D(frameW, frameH, TextureFormat.RGBA32, false) { name = "Film", filterMode = FilterMode.Bilinear };
+    /// <summary>Starts to read the film there. It goes on once pictures and sound have arrived; until then the last picture stays.</summary>
+    void Begin(double at) {
+      var silent = sound == null && film != null;
+      CloseReaders();
+      (from, seekTo, opening) = (at, at, 0);
+      pictures = new FilmReader(path, info, at);
+      if (info.HasSound && !silent) sound = new SoundReader(path, info, at);
+    }
 
-      var frameBytes = frameW * frameH * 4;
-      var vInfo = ToolStartInfo(ffmpeg,
-        "-nostdin", "-protocol_whitelist", "file,pipe", "-loglevel", "error",
-        "-i", file, "-an", "-vf", $"scale={frameW}:{frameH},vflip",
-        "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
-
-      try {
-        var proc = Process.Start(vInfo);
-        if (proc == null) { Fail(() => L.T("ffmpeg konnte nicht gestartet werden.", "Could not start ffmpeg.")); return; }
-        videoProc = proc;
-        _ = Task.Run(() => {
-          try {
-            var stream = proc.StandardOutput.BaseStream;
-            var errTask = Task.Run(() => { try { proc.StandardError.ReadToEnd(); } catch { } });
-            while (mine == turn) {
-              while (mine == turn && State == PlayerState.Paused) Thread.Sleep(50);
-              if (mine != turn) break;
-              var buf = new byte[frameBytes];
-              var got = 0;
-              while (got < frameBytes && mine == turn) {
-                var n = stream.Read(buf, got, frameBytes - got);
-                if (n <= 0) break;
-                got += n;
-              }
-              if (got < frameBytes || mine != turn) break;
-              lock (frameGate) {
-                pendingFrame = buf;
-                hasPendingFrame = true;
-              }
-              Thread.Sleep(Math.Max(10, (int)(1000.0 / fps)));
-            }
-            errTask.Wait(200);
-          } catch { }
-        });
-        Set(PlayerState.Playing);
-      } catch {
-        Fail(() => L.T("Filmwiedergabe fehlgeschlagen. Öffne ihn im Programm.", "Film playback failed. Open it in an app."));
+    /// <summary>Waits until both have something to begin with.</summary>
+    void WaitForFilm() {
+      if (pictures.Empty && film == null) {
+        Fail(() => L.T("Dieses Filmformat kann ffmpeg hier nicht lesen, oder die Datei ist beschädigt. Öffne den Film im Programm.", "ffmpeg cannot decode this film here, or the file is damaged. Open it in an app."));
+        return;
       }
+      if (sound is { Failed: true }) {
+        sound.Dispose();
+        sound = null;
+        Problem = () => L.T("Der Ton dieses Films lässt sich nicht lesen", "The sound of this film cannot be read");
+      }
+      if (!pictures.Started && !pictures.Empty || sound is { Ready: false }) {
+        if ((opening += Time.unscaledDeltaTime) > Patience) Fail(NoAnswer);
+        return;
+      }
+      film ??= new Texture2D(info.Width, info.Height, TextureFormat.RGBA32, false) { name = "Film", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+      time.Set(from);
+      Draw();
+      // Pulled on meanwhile.
+      if (Math.Abs(seekTo - from) > 0.5) {
+        Begin(seekTo);
+        return;
+      }
+      (rolling, seekTo) = (true, -1);
+      if (sound != null) {
+        // Longer than the film, as it waits whenever the sound comes late. It is not kept in memory.
+        var seconds = Length > 0 ? Length - from + 3600 : 86400;
+        clip = AudioClip.Create("Filmton", (int)Math.Min(seconds * sound.Rate, int.MaxValue / sound.Channels), sound.Channels, sound.Rate, true, sound.Read, sound.Seek);
+        source.clip = clip;
+      }
+      if (State == PlayerState.Paused) return;
+      RunSound(true);
+      if (State == PlayerState.Opening) Set(PlayerState.Playing);
+    }
+
+    void Draw() {
+      if (pictures.Take(time.Now) is not { } picture) return;
+      film.LoadRawTextureData(picture);
+      film.Apply(false);
+    }
+
+    void RunFilm() {
+      if (held) {
+        // Half of a film that jumps is worse than one that stops now and then.
+        Draw();
+        if (!pictures.Full) return;
+        held = false;
+        RunSound(true);
+      } else {
+        time.Advance(Time.unscaledDeltaTime, clip != null && source.isPlaying ? from + (double)source.timeSamples / sound.Rate - sound.Late : null);
+        Draw();
+        if (held = pictures.Behind(time.Now)) RunSound(false);
+      }
+      if (pictures.Over && time.Now >= pictures.End && (sound == null || sound.Over || Length > 0 && time.Now >= Length)) Stop();
+    }
+
+    // --- Sounds ---
+
+    void WaitForSound() {
+      if (sound.Failed) Fail(() => L.T("Tondatei konnte nicht abgespielt werden (ffmpeg prüfen). Öffne sie im Programm.", "Could not play sound file (check ffmpeg). Open it in an app."));
+      else if (sound.Ready) {
+        // Without a known length it could be a day long.
+        var length = sound.Length > 0 ? sound.Length : sound.Rate * 86400L;
+        clip = AudioClip.Create("Ton", (int)Math.Min(length, int.MaxValue / sound.Channels), sound.Channels, sound.Rate, true, sound.Read, sound.Seek);
+        Length = sound.Length > 0 ? clip.length : 0;
+        source.clip = clip;
+        RunSound(true);
+        Set(PlayerState.Playing);
+      } else if ((opening += Time.unscaledDeltaTime) > Patience) Fail(NoAnswer);
     }
 
     public void Update() {
-      if (State == PlayerState.Opening) {
-        if ((opening += Time.unscaledDeltaTime) > Patience) Fail(() => L.T("Der Datenträger antwortet nicht", "The drive does not answer"));
-        else if (!isFilmMode && decoder != null) {
-          if (decoder.Failed) Fail(() => L.T("Tondatei konnte nicht abgespielt werden (ffmpeg prüfen). Öffne sie im Programm.", "Could not play sound file (check ffmpeg). Open it in an app."));
-          else if (decoder.Ready) {
-            var len = decoder.Length > 0 ? Math.Min(decoder.Length, int.MaxValue / decoder.Channels) : decoder.Rate * 86400L;
-            clip = AudioClip.Create("Ton", (int)Math.Min(len, int.MaxValue / decoder.Channels), decoder.Channels, decoder.Rate, true, decoder.Read, decoder.Seek);
-            length = decoder.Length > 0 ? clip.length : 0;
-            source.clip = clip;
-            source.Play();
-            Set(PlayerState.Playing);
-          }
-        }
-      } else if (State == PlayerState.Playing) {
-        if (isFilmMode) {
-          position += Time.unscaledDeltaTime;
-          if (hasPendingFrame && frameTex != null) {
-            byte[] data;
-            lock (frameGate) { data = pendingFrame; hasPendingFrame = false; }
-            if (data != null && data.Length == frameW * frameH * 4) {
-              frameTex.LoadRawTextureData(data);
-              frameTex.Apply(false);
-            }
-          }
-          if (videoProc != null && videoProc.HasExited && !hasPendingFrame) Stop();
-        } else if (source != null && !source.isPlaying) {
-          Stop();
-        }
-      }
+      if (State == PlayerState.Off) return;
+      if (isFilm) {
+        // Until then OpenFilm is at work, which has a limit of its own.
+        if (pictures == null) return;
+        if (!rolling) WaitForFilm();
+        else if (State == PlayerState.Playing) RunFilm();
+      } else if (State == PlayerState.Opening) WaitForSound();
+      else if (State == PlayerState.Playing && !source.isPlaying) Stop();
     }
 
+    /// <summary>How loud each pitch is at the moment, from low to high, falling calmly.</summary>
     public void Hear(float[] levels, float dt) {
       if (source == null) return;
       source.GetSpectrumData(spectrum, 0, FFTWindow.Hanning);
