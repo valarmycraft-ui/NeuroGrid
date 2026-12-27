@@ -165,16 +165,16 @@ public static class AppBuild {
   /// </summary>
   public static void BuildLinux() {
     var program = Environment.GetEnvironmentVariable("NEUROGRID_OUT") ?? throw new Exception("NEUROGRID_OUT fehlt");
-    var wasAssigned = false;
+    bool wasAssigned = false, failed = false;
     XRManagerSettings manager = null;
-    if (EditorBuildSettings.TryGetConfigObject(XRGeneralSettings.settingsKey, out XRGeneralSettingsPerBuildTarget all) && all != null && all.HasManagerSettingsForBuildTarget(Group)) {
-      manager = all.SettingsForBuildTarget(Group)?.Manager;
-      if (manager != null && XRPackageMetadataStore.IsLoaderAssigned(Loader, Group)) {
-        wasAssigned = XRPackageMetadataStore.RemoveLoader(manager, Loader, Group);
-        AssetDatabase.SaveAssets();
-      }
-    }
     try {
+      if (EditorBuildSettings.TryGetConfigObject(XRGeneralSettings.settingsKey, out XRGeneralSettingsPerBuildTarget all) && all != null && all.HasManagerSettingsForBuildTarget(Group)) {
+        manager = all.SettingsForBuildTarget(Group)?.Manager;
+        if (manager != null && XRPackageMetadataStore.IsLoaderAssigned(Loader, Group)) {
+          wasAssigned = XRPackageMetadataStore.RemoveLoader(manager, Loader, Group);
+          AssetDatabase.SaveAssets();
+        }
+      }
       var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
         scenes = new[] { Scene },
         target = BuildTarget.StandaloneLinux64,
@@ -183,12 +183,9 @@ public static class AppBuild {
         locationPathName = program,
       });
       Debug.Log($"Ergebnis (Linux): {report.summary.result}, {report.summary.totalErrors} Fehler");
-      if (report.summary.totalErrors > 0 || report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded) {
-        EditorApplication.Exit(1);
-        return;
-      }
+      failed = report.summary.totalErrors > 0 || report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded;
       var bootConfig = Path.Combine(Path.GetDirectoryName(program), Path.GetFileNameWithoutExtension(program) + "_Data", "boot.config");
-      if (File.Exists(bootConfig)) {
+      if (!failed && File.Exists(bootConfig)) {
         File.WriteAllLines(bootConfig, File.ReadAllLines(bootConfig).Where(line => !line.StartsWith("xrsdk-pre-init-library")));
       }
     } finally {
@@ -197,6 +194,8 @@ public static class AppBuild {
         AssetDatabase.SaveAssets();
       }
     }
+    // Ends the editor at once, so everything has to be back in place before.
+    if (failed) EditorApplication.Exit(1);
   }
 }
 }
