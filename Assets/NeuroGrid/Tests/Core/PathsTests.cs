@@ -58,7 +58,7 @@ namespace NeuroGrid.Tests {
 
     [Test]
     public void RefusesRelativeAndNulPaths() {
-      foreach (var bad in new[] { null, "", "x", "../x", "C:\\x", "/a\0b", "https://example.com" }) {
+      foreach (var bad in new[] { null, "", "x", "../x", "./x", "~", "~/x", @"\x", @"\\server\share", "a\0b", "C:\\x", "/a\0b", "https://example.com" }) {
         Assert.AreEqual(Trouble.Invalid, Assert.Throws<FileTrouble>(() => Paths.Normalize(bad), bad).Kind);
       }
     }
@@ -73,12 +73,35 @@ namespace NeuroGrid.Tests {
       Assert.AreEqual(new[] { "/", "/a" }, new[] { "/", "/a" }.Select(Paths.Raw).ToArray());
     }
 
+    /// <summary>What a share is on Windows: a root of its own, from which up leads to the hub.</summary>
+    [Test]
+    public void TakesPathsOnOtherDrivesApart() {
+      Linux.TestMounts = () => new List<MountEntry> {
+        new MountEntry { MountPoint = "/", FsType = "ext4", Source = "/dev/sda1", DevText = "8:1" },
+        new MountEntry { MountPoint = "/mnt/s", FsType = "nfs4", Source = "s:/t", DevText = "0:99" },
+        new MountEntry { MountPoint = "/mnt/s/t", FsType = "ext4", Source = "/dev/sdb1", DevText = "8:17" },
+      };
+      try {
+        Linux.ReadMounts(true);
+        Assert.AreEqual(new[] { "/mnt/s", null, "/mnt/s/t", null, "/mnt" }, new[] { "/mnt/s/a", "/mnt/s", "/mnt/s/t/a", "/mnt/s/t", "/mnt/st" }.Select(Paths.Parent));
+        Assert.AreEqual(new[] { "a", "s" }, new[] { "/mnt/s/a", "/mnt/s" }.Select(Paths.Name));
+        Assert.AreEqual(new[] { "/mnt/s", "/mnt/s", "/mnt/s/t", "/", "/" }, new[] { "/mnt/s/a/b", "/mnt/s", "/mnt/s/t/a", "/mnt/st/a", "/mnt" }.Select(Paths.RootOf));
+        Assert.AreEqual(new[] { true, true, false, false }, new[] { "/mnt/s", "/mnt/s/t", "/mnt/s/a", "/mnt" }.Select(Paths.IsRoot));
+      } finally {
+        Linux.TestMounts = null;
+        Linux.ReadMounts(true);
+      }
+    }
+
     [TestCase("/a/b", "/a", true)]
     [TestCase("/a/b", "/A", false)]
     [TestCase("/a", "/", true)]
     [TestCase("/ab", "/a", false)]
     [TestCase("/a", "/a", false)]
     [TestCase("/", "/", false)]
+    [TestCase("/run/media/u/stick/a", "/run/media/u/stick", true)]
+    [TestCase("/run/media/u/stick2/a", "/run/media/u/stick", false)]
+    [TestCase("/a\\b", "/a", false)]
     public void KnowsWhatIsInside(string path, string folder, bool inside) => Assert.AreEqual(inside, Paths.IsInside(path, folder));
 #endif
 
@@ -131,6 +154,8 @@ namespace NeuroGrid.Tests {
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
     [Test]
     public void TellsNamesApartCaseSensitively() {
+      foreach (var (one, two) in new[] { ("\u212b", "\u00e5"), ("\u212a", "k"), ("\u2126", "\u03c9"), ("ß", "ss"), ("a\u0308", "ä") }) Assert.IsFalse(Paths.Same(one, two), one);
+      Assert.IsFalse(Paths.Same("ÄÖÜ É Σ Я", "äöü é σ я"));
       Assert.IsFalse(Paths.Same("/a/Bild.jpg", "/a/bild.jpg"));
       Assert.IsFalse(Paths.Same("/a/Ä", "/a/ä"));
       Assert.IsTrue(Paths.Same("/a/Bild.jpg", "/a/Bild.jpg"));

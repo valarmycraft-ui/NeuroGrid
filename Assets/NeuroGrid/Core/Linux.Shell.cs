@@ -115,11 +115,9 @@ namespace NeuroGrid.Core {
       try {
         var facts = Look(path);
         if (facts.IsLink) {
-          try {
-            facts = LookThrough(path);
-          } catch (Fail) {
-            return false;
-          }
+          // What it leads to is opened, so its name counts as well. Links that lead nowhere stay as they are.
+          var real = RealPath(path);
+          return real != path && Previews.IsRisky(real);
         }
         if (facts.IsFolder || !facts.IsRegular) return false;
         var mount = MountOf(path, false);
@@ -131,7 +129,11 @@ namespace NeuroGrid.Core {
           if (head.Length >= 4 && head[0] == 0x7F && head[1] == (byte)'E' && head[2] == (byte)'L' && head[3] == (byte)'F') return true;
           if (head.Length >= 2 && head[0] == (byte)'#' && head[1] == (byte)'!') return true;
         }
-      } catch (Fail) { }
+      } catch (Fail) {
+      } catch (FileTrouble) {
+        // It is there, but does not show what it is. Better ask once too often.
+        return true;
+      }
       return false;
     }
 

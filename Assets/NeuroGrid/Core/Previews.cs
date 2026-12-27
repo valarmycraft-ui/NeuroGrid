@@ -306,6 +306,18 @@ namespace NeuroGrid.Core {
       Add(L.T("Geändert", "Modified"), Format.Date(entry.Modified));
       Add(L.T("Erstellt", "Created"), Format.Date(entry.Created));
       Add(L.T("Rechte", "Permissions"), Linux.ModeString(facts.Mode));
+      if (!Paths.IsRoot(path)) {
+        var marks = new List<string>();
+        void Mark(bool on, string name) {
+          if (on) marks.Add(name);
+        }
+        // The rights of a link say nothing, and those of a folder something else.
+        Mark(facts.IsRegular && (facts.Mode & 0x92 /* 0222 */) == 0, L.T("schreibgeschützt", "read-only"));
+        Mark(entry.Hidden, L.T("versteckt", "hidden"));
+        Mark((facts.Attributes & Linux.STATX_ATTR_COMPRESSED) != 0, L.T("komprimiert", "compressed"));
+        Mark((facts.Attributes & Linux.STATX_ATTR_ENCRYPTED) != 0, L.T("verschlüsselt", "encrypted"));
+        Add(L.T("Merkmale", "Attributes"), string.Join(", ", marks));
+      }
       if (entry.Lossy) Add(L.T("Hinweis", "Note"), L.T("Ungültige UTF-8-Bytes im Namen (Änderungen gesperrt)", "Invalid UTF-8 bytes in name (changes locked)"));
       return list;
     }

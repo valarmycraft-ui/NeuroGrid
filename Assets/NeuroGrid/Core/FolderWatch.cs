@@ -432,25 +432,38 @@ namespace NeuroGrid.Core {
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
     sealed class Folder {
       public string Path;
+      /// <summary>With every link on the way resolved. The folder there is the one inotify watches.</summary>
+      public string Real;
+      /// <summary>Changes may not be reported, so it is looked at every now and then.</summary>
       public bool Polled;
       public int Place;
+      /// <summary>When it was last modified, as far as known.</summary>
       public long? Time;
-      public long Looked;
+      /// <summary>Which folder it was at the last look, so that another one in its place is noticed.</summary>
+      public FileId Id;
+      public int Wd = -1;
       public bool Prepared, Changed, Replaced;
       public long Due, Told = long.MinValue / 2;
       public int Gap = Drive.Settle;
-      public int Wd = -1, ParentWd = -1;
       public readonly TaskCompletionSource<bool> Ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
+    /// <summary>
+    /// inotify tells only what happens directly in a folder, and nothing when one further up gets another name. So everything above the folders on
+    /// show is watched as well, but only for names that come and go. Only its own thread touches anything here, except for the folders, which are locked.
+    /// </summary>
     internal sealed unsafe class Drive {
       public const int Settle = 250;
       const int MaxGap = 5000, LookTime = 3000, LookTimeDrives = 2000, MaxPause = 30_000, BufferSize = 64 * 1024;
+      /// <summary>So many folders are read again if inotify lost track.</summary>
+      const int First = 10;
       const long Gone = -1;
-      const uint WatchMask = 0x00000002U /* IN_MODIFY */ | 0x00000004U /* IN_ATTRIB */ | 0x00000008U /* IN_CLOSE_WRITE */ |
-        0x00000040U /* IN_MOVED_FROM */ | 0x00000080U /* IN_MOVED_TO */ | 0x00000100U /* IN_CREATE */ |
-        0x00000200U /* IN_DELETE */ | 0x00000400U /* IN_DELETE_SELF */ | 0x00000800U /* IN_MOVE_SELF */ |
-        0x00002000U /* IN_UNMOUNT */ | 0x01000000U /* IN_ONLYDIR */ | 0x02000000U /* IN_DONT_FOLLOW */;
+      const uint IN_MODIFY = 0x2, IN_ATTRIB = 0x4, IN_CLOSE_WRITE = 0x8, IN_MOVED_FROM = 0x40, IN_MOVED_TO = 0x80, IN_CREATE = 0x100, IN_DELETE = 0x200,
+        IN_DELETE_SELF = 0x400, IN_MOVE_SELF = 0x800, IN_UNMOUNT = 0x2000, IN_Q_OVERFLOW = 0x4000, IN_IGNORED = 0x8000,
+        IN_ONLYDIR = 0x01000000, IN_MASK_ADD = 0x20000000, IN_ISDIR = 0x40000000;
+      /// <summary>IN_MASK_ADD, because the same folder can be on show and above another one, and must not lose anything in between.</summary>
+      const uint WatchNames = IN_MOVED_FROM | IN_MOVED_TO | IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT | IN_ONLYDIR | IN_MASK_ADD;
+      const uint WatchAll = WatchNames | IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE;
       const int IN_NONBLOCK = 0x00800, IN_CLOEXEC = 0x80000;
       const short POLLIN = 0x001;
 
@@ -472,35 +485,44 @@ namespace NeuroGrid.Core {
       readonly FolderWatch owner;
       readonly string root;
       readonly Dictionary<string, Folder> folders = new Dictionary<string, Folder>(Paths.Comparer);
-      readonly Dictionary<int, List<Folder>> byWd = new Dictionary<int, List<Folder>>();
-      readonly Dictionary<int, string> wdPath = new Dictionary<int, string>();
+      /// <summary>What is watched, and under which paths it was reached. Links can lead to the same folder more than once.</summary>
+      readonly Dictionary<string, int> watched = new Dictionary<string, int>(Paths.Comparer);
+      readonly Dictionary<int, List<string>> places = new Dictionary<int, List<string>>();
+      // By their paths, written and real, and everything above them. Built anew when the folders changed.
+      Dictionary<string, List<Folder>> byPath;
+      HashSet<string> above;
+      readonly object wakeLock = new object();
       volatile bool closed;
+      /// <summary>The watches no longer fit what is on show, or what is on the disk.</summary>
       volatile bool dirty;
       int inotifyFd = -1, wakeRead = -1, wakeWrite = -1;
       long lookAt;
-      int pause;
+      readonly int pause;
 
       public Drive(FolderWatch owner, string root) {
         this.owner = owner;
         this.root = root;
         pause = root.Length == 0 ? LookTimeDrives : LookTime;
         lookAt = Disk.Now + pause;
+        // Only tests make drives without an owner, and report for them.
+        if (owner == null) return;
         var fds = stackalloc int[2];
         if (pipe2(fds, Linux.O_NONBLOCK | Linux.O_CLOEXEC) == 0) {
           wakeRead = fds[0];
           wakeWrite = fds[1];
         }
-        if (owner != null) Disk.Start("Watch " + root, Run);
+        Disk.Start("Watch " + root, Run);
       }
 
       public void Show(List<string> paths, List<Task> waiting) {
         lock (folders) {
           foreach (var gone in folders.Keys.Except(paths, Paths.Comparer).ToList()) folders.Remove(gone);
           for (var i = 0; i < paths.Count; i++) {
-            if (!folders.TryGetValue(paths[i], out var folder)) folders[paths[i]] = folder = new Folder { Path = paths[i] };
+            if (!folders.TryGetValue(paths[i], out var folder)) folders[paths[i]] = folder = new Folder { Path = paths[i], Real = paths[i] };
             folder.Place = i;
             if (!folder.Prepared) waiting.Add(folder.Ready.Task);
           }
+          byPath = null;
           dirty = true;
         }
         Wake();
@@ -512,20 +534,21 @@ namespace NeuroGrid.Core {
       }
 
       void Wake() {
-        if (wakeWrite < 0) return;
-        byte b = 1;
-        write(wakeWrite, &b, 1);
+        // The thread may be about to close the pipe. Its number could belong to a file of somebody else a moment later.
+        lock (wakeLock) {
+          if (wakeWrite < 0) return;
+          byte b = 1;
+          write(wakeWrite, &b, 1);
+        }
       }
 
       void DrainWake() {
-        if (wakeRead < 0) return;
         var buf = stackalloc byte[64];
         while (read(wakeRead, buf, 64) > 0) { }
       }
 
       void Run() {
-        var net = root.Length > 0 && Linux.IsNetwork(root);
-        if (root.Length > 0 && !net) inotifyFd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (root.Length > 0 && !Linux.IsNetwork(root)) inotifyFd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
         var buf = new byte[BufferSize];
         var pfds = stackalloc PollFd[2];
 
@@ -534,67 +557,111 @@ namespace NeuroGrid.Core {
           if (Disk.Now >= lookAt) Look();
           Tell();
           if (closed) break;
+          if (dirty) continue;
 
           var wait = Rest();
           var n = 0;
           if (wakeRead >= 0) pfds[n++] = new PollFd { Fd = wakeRead, Events = POLLIN };
           if (inotifyFd >= 0) pfds[n++] = new PollFd { Fd = inotifyFd, Events = POLLIN };
+          if (wakeRead < 0) wait = wait == Timeout.Infinite ? 250 : Math.Min(wait, 250);
           if (n == 0) {
-            Thread.Sleep(Math.Min(wait == Timeout.Infinite ? 250 : wait, 250));
+            Thread.Sleep(wait);
             continue;
           }
-          var ready = poll(pfds, (nuint)n, wait == Timeout.Infinite ? -1 : wait);
-          if (ready > 0) {
-            for (var i = 0; i < n; i++) {
-              if ((pfds[i].Revents & POLLIN) == 0) continue;
-              if (pfds[i].Fd == wakeRead) DrainWake();
-              else if (pfds[i].Fd == inotifyFd) ReadEvents(buf);
-            }
+          if (poll(pfds, (nuint)n, wait) <= 0) continue;
+          for (var i = 0; i < n; i++) {
+            if ((pfds[i].Revents & POLLIN) == 0) continue;
+            if (pfds[i].Fd == wakeRead) DrainWake();
+            else ReadEvents(buf);
           }
         }
-        CloseWatches();
-        if (inotifyFd >= 0) { Linux.close(inotifyFd); inotifyFd = -1; }
-        if (wakeRead >= 0) { Linux.close(wakeRead); wakeRead = -1; }
-        if (wakeWrite >= 0) { Linux.close(wakeWrite); wakeWrite = -1; }
+        // Closing it ends all watches.
+        if (inotifyFd >= 0) Linux.close(inotifyFd);
+        lock (wakeLock) {
+          if (wakeRead >= 0) Linux.close(wakeRead);
+          if (wakeWrite >= 0) Linux.close(wakeWrite);
+          wakeRead = wakeWrite = -1;
+        }
       }
 
-      void CloseWatches() {
-        if (inotifyFd < 0) return;
-        foreach (var wd in byWd.Keys) inotify_rm_watch(inotifyFd, wd);
-        byWd.Clear();
-        wdPath.Clear();
-      }
-
+      /// <summary>Watches what is on show now, and everything above it. What was watched before goes on without a gap.</summary>
       void SyncWatches() {
-        List<Folder> snapshot;
+        List<Folder> all;
         lock (folders) {
           dirty = false;
-          snapshot = folders.Values.OrderBy(f => f.Place).ToList();
+          all = folders.Values.OrderBy(folder => folder.Place).ToList();
         }
-        CloseWatches();
-        foreach (var folder in snapshot) {
+        var wanted = new HashSet<string>(Paths.Comparer);
+        foreach (var folder in all) {
           if (closed) return;
           if (folder.Path.Length == 0 || inotifyFd < 0) {
             folder.Polled = true;
+            if (!folder.Prepared) Compare(folder);
           } else {
-            var bytes = Linux.ToBytesZ(folder.Path);
-            int wd;
-            fixed (byte* p = bytes) wd = inotify_add_watch(inotifyFd, p, WatchMask);
-            if (wd >= 0) {
-              folder.Wd = wd;
-              folder.Polled = false;
-              if (!byWd.TryGetValue(wd, out var list)) byWd[wd] = list = new List<Folder>();
-              list.Add(folder);
-              wdPath[wd] = folder.Path;
-            } else {
-              folder.Wd = -1;
-              folder.Polled = true;
+            // From the top, so that nothing further down can be exchanged unnoticed once it is watched.
+            var good = WatchAbove(folder.Path, wanted);
+            var real = Linux.RealPath(folder.Path);
+            // On another drive somebody else would have to report, for instance a server that does not.
+            var near = Paths.Same(real, folder.Path) || Paths.Same(Paths.RootOf(real), root);
+            if (near && !Paths.Same(real, folder.Path)) good &= WatchAbove(real, wanted);
+            var wd = near ? Watch(real, WatchAll, wanted) : -1;
+            lock (folders) {
+              if (!Paths.Same(folder.Real, near ? real : folder.Path)) {
+                folder.Real = near ? real : folder.Path;
+                byPath = null;
+              }
             }
+            var other = wd != folder.Wd;
+            folder.Wd = wd;
+            folder.Polled = wd < 0 || !good;
+            // Nobody was watching this one until now.
+            if (other || !folder.Prepared) Compare(folder);
           }
-          Compare(folder);
           folder.Prepared = true;
           folder.Ready.TrySetResult(true);
         }
+        foreach (var path in watched.Keys.Where(path => !wanted.Contains(path)).ToList()) Forget(path);
+      }
+
+      /// <summary>False if something above it cannot be watched, although it is there.</summary>
+      bool WatchAbove(string path, HashSet<string> wanted) {
+        var chain = new List<string>();
+        for (var up = path; up != "/";) chain.Add(up = up.LastIndexOf('/') is var end && end <= 0 ? "/" : up.Substring(0, end));
+        var good = true;
+        for (var i = chain.Count - 1; i >= 0; i--) {
+          var wd = Watch(chain[i], WatchNames, wanted);
+          // Below it there is nothing either. It is reported when it comes.
+          if (wd == -Linux.ENOENT || wd == -Linux.ENOTDIR) break;
+          good &= wd >= 0;
+        }
+        return good;
+      }
+
+      /// <summary>The number of the watch, or the error below 0.</summary>
+      int Watch(string path, uint mask, HashSet<string> wanted) {
+        // Several folders have the same ones above them.
+        if (!wanted.Add(path) && mask == WatchNames && watched.TryGetValue(path, out var known)) return known;
+        int wd;
+        fixed (byte* p = Linux.ToBytesZ(path)) wd = inotify_add_watch(inotifyFd, p, mask);
+        if (wd < 0) wd = -Linux.Errno;
+        if (watched.TryGetValue(path, out var before) && before == wd) return wd;
+        // Another folder is there now, or none. The old one may be elsewhere and is of no interest.
+        Forget(path);
+        if (wd < 0) return wd;
+        watched[path] = wd;
+        if (!places.TryGetValue(wd, out var list)) places[wd] = list = new List<string>();
+        list.Add(path);
+        return wd;
+      }
+
+      void Forget(string path) {
+        if (!watched.TryGetValue(path, out var wd)) return;
+        watched.Remove(path);
+        if (!places.TryGetValue(wd, out var list)) return;
+        list.Remove(path);
+        if (list.Count > 0) return;
+        places.Remove(wd);
+        inotify_rm_watch(inotifyFd, wd);
       }
 
       void ReadEvents(byte[] buf) {
@@ -602,39 +669,104 @@ namespace NeuroGrid.Core {
           for (;;) {
             var got = read(inotifyFd, p, (nuint)buf.Length);
             if (got <= 0) break;
-            var offset = 0;
-            while (offset + 16 <= got) {
+            for (var offset = 0; offset + 16 <= got;) {
               var wd = *(int*)(p + offset);
               var mask = *(uint*)(p + offset + 4);
-              var len = *(uint*)(p + offset + 12);
-              offset += 16 + (int)len;
-              if ((mask & 0x00004000U /* IN_Q_OVERFLOW */) != 0) {
+              var length = (int)*(uint*)(p + offset + 12);
+              var name = p + offset + 16;
+              offset += 16 + length;
+              if ((mask & IN_Q_OVERFLOW) != 0) {
                 Overflow();
                 continue;
               }
-              if (!byWd.TryGetValue(wd, out var list)) continue;
-              var replaced = (mask & (0x00000400U /* IN_DELETE_SELF */ | 0x00000800U /* IN_MOVE_SELF */ | 0x00002000U /* IN_UNMOUNT */)) != 0;
-              lock (folders) {
-                foreach (var f in list) {
-                  if (replaced) f.Replaced = true;
-                  Mark(f);
+              if (!places.TryGetValue(wd, out var list)) continue;
+              var count = 0;
+              while (count < length && name[count] != 0) count++;
+              var text = count == 0 ? null : Linux.FromBytes(name, count, out _);
+              foreach (var path in list) {
+                if (text != null) {
+                  // Something inside a subfolder changed its date, or its rights are others. That is none of our business.
+                  if ((mask & (IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE)) != 0) {
+                    if ((mask & IN_ISDIR) == 0) Note(3, Paths.Join(path, text));
+                  } else {
+                    Note((mask & (IN_CREATE | IN_MOVED_TO)) != 0 ? 1 : 2, Paths.Join(path, text));
+                  }
+                } else if ((mask & IN_ATTRIB) != 0) {
+                  // Its own rights: what is inside may be readable only now, or no longer.
+                  lock (folders) if (Inside(path) is { } inside) foreach (var folder in inside) Mark(folder);
+                } else if ((mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT)) != 0) {
+                  Note(2, path);
                 }
+              }
+              if ((mask & IN_IGNORED) != 0) {
+                // It is gone, and Linux has ended the watch.
+                foreach (var path in list) watched.Remove(path);
+                places.Remove(wd);
+                dirty = true;
               }
             }
           }
         }
       }
 
-      void Overflow() {
-        lock (folders) foreach (var f in folders.Values) Mark(f);
+      /// <summary>For tests, as in Windows: 1 new, 2 gone, 3 modified, 4 and 5 old and new name.</summary>
+      internal void Report(int action, string name) => Note(action, Paths.Join(root, name.TrimStart('/')));
+
+      void Note(int action, string file) {
+        lock (folders) {
+          if (action != 3 && (Inside(file) != null || above.Contains(file))) {
+            // Another folder may have taken its place, with other things inside.
+            foreach (var folder in folders.Values) {
+              if (!IsAt(folder.Path, file) && !IsAt(folder.Real, file)) continue;
+              folder.Replaced = true;
+              Mark(folder);
+            }
+            dirty = true;
+          }
+          if (Inside(file.LastIndexOf('/') is var end && end <= 0 ? "/" : file.Substring(0, end)) is { } inside) foreach (var folder in inside) Mark(folder);
+        }
       }
 
+      static bool IsAt(string path, string file) => Paths.Same(path, file) || Paths.IsInside(path, file);
+
+      /// <summary>The folders on show with this path, or null. Call with the lock.</summary>
+      List<Folder> Inside(string path) {
+        if (byPath == null) {
+          byPath = new Dictionary<string, List<Folder>>(Paths.Comparer);
+          above = new HashSet<string>(Paths.Comparer);
+          foreach (var folder in folders.Values) {
+            if (folder.Path.Length == 0) continue;
+            foreach (var one in new[] { folder.Path, folder.Real }.Distinct(Paths.Comparer)) {
+              if (!byPath.TryGetValue(one, out var list)) byPath[one] = list = new List<Folder>();
+              list.Add(folder);
+              for (var end = one.LastIndexOf('/'); end > 0; end = one.LastIndexOf('/', end - 1)) above.Add(one.Substring(0, end));
+            }
+          }
+        }
+        return byPath.TryGetValue(path, out var found) ? found : null;
+      }
+
+      internal void Overflow() {
+        // Comparing does not reveal files that changed in place, so the first ones are read again in any case.
+        lock (folders) foreach (var folder in folders.Values) if (folder.Place < First) Mark(folder);
+        foreach (var folder in All()) {
+          if (closed) return;
+          Compare(folder);
+        }
+        dirty = true;
+      }
+
+      List<Folder> All() {
+        lock (folders) return folders.Values.OrderBy(folder => folder.Place).ToList();
+      }
+
+      /// <summary>How long there is nothing to do.</summary>
       int Rest() {
         var next = long.MaxValue;
         lock (folders) {
-          foreach (var f in folders.Values) {
-            if (f.Changed) next = Math.Min(next, f.Due);
-            if (f.Polled || inotifyFd < 0) next = Math.Min(next, lookAt);
+          foreach (var folder in folders.Values) {
+            if (folder.Changed) next = Math.Min(next, folder.Due);
+            if (folder.Polled) next = Math.Min(next, lookAt);
           }
         }
         return next == long.MaxValue ? Timeout.Infinite : (int)Math.Max(0, Math.Min(next - Disk.Now, MaxPause));
@@ -653,6 +785,7 @@ namespace NeuroGrid.Core {
           foreach (var folder in folders.Values) {
             if (!folder.Changed || folder.Due > now) continue;
             (due ??= new List<(string, bool)>()).Add((folder.Path, folder.Replaced));
+            // A folder that never rests, say with a download in it, is not read again all the time.
             folder.Gap = now - folder.Told < folder.Gap * 2 + Settle ? Math.Min(MaxGap, folder.Gap * 2) : Settle;
             folder.Told = now;
             folder.Changed = folder.Replaced = false;
@@ -666,35 +799,52 @@ namespace NeuroGrid.Core {
         }
       }
 
+      /// <summary>For tests: what would be told, at once.</summary>
+      internal (string Changed, string Replaced) Take() {
+        lock (folders) {
+          var changed = folders.Values.Where(folder => folder.Changed).OrderBy(folder => folder.Place).ToList();
+          var answer = (string.Join(" ", changed.Select(folder => folder.Path)), string.Join(" ", changed.Where(folder => folder.Replaced).Select(folder => folder.Path)));
+          foreach (var folder in changed) folder.Changed = folder.Replaced = false;
+          return answer;
+        }
+      }
+
+      /// <summary>Finds out whether a folder got or lost entries since the last look, or is another one. The first look only notes how it is.</summary>
       void Compare(Folder folder) {
-        var time = Modified(folder.Path);
+        var time = Modified(folder.Path, out var id);
         if (time == null) return;
         lock (folders) {
           if (folder.Time != null && folder.Time != time) Mark(folder);
+          if (folder.Time != null && ((folder.Time == Gone) != (time == Gone) || folder.Id.Known && id.Known && !folder.Id.Equals(id))) {
+            folder.Replaced = true;
+            Mark(folder);
+          }
           folder.Time = time;
+          folder.Id = id;
         }
       }
 
-      static long? Modified(string path) {
+      /// <summary>Null if it cannot be told at the moment.</summary>
+      static long? Modified(string path, out FileId id) {
+        id = default;
         if (path.Length == 0) {
-          var mounts = Linux.ReadMounts(true);
-          var gates = Linux.ComputeGates(mounts);
           var hash = 14695981039346656037UL;
-          foreach (var g in gates) foreach (var c in g) hash = unchecked((hash ^ c) * 1099511628211UL);
+          foreach (var gate in Linux.ComputeGates(Linux.ReadMounts(true))) foreach (var c in gate + "\0") hash = unchecked((hash ^ c) * 1099511628211UL);
           return unchecked((long)hash);
         }
-        if (Linux.StatxAt(Linux.AT_FDCWD, path, 0, out var stx) != 0) {
-          return Linux.Kind(Linux.Errno) == Trouble.NotFound ? Gone : (long?)null;
+        try {
+          var facts = Linux.LookThrough(path);
+          id = facts.Id;
+          return facts.Modified;
+        } catch (Fail fail) {
+          return fail.Kind == Trouble.NotFound ? Gone : (long?)null;
         }
-        return Linux.ToNs(stx.Mtime);
       }
 
       void Look() {
-        List<Folder> due;
-        lock (folders) due = folders.Values.Where(f => f.Polled || inotifyFd < 0).ToList();
-        foreach (var f in due) {
+        foreach (var folder in All()) {
           if (closed) return;
-          Compare(f);
+          if (folder.Polled) Compare(folder);
         }
         lookAt = Disk.Now + pause;
       }

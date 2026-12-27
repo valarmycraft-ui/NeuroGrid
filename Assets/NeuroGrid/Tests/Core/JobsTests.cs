@@ -86,7 +86,9 @@ namespace NeuroGrid.Tests {
     [TearDown] public void After() {
       foreach (var jobs in used) jobs.Dispose();
       used.Clear();
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Remove(at.Path);
+#endif
       at.Dispose();
     }
 

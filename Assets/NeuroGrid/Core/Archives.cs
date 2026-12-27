@@ -25,6 +25,10 @@ namespace NeuroGrid.Core {
     internal uint Crc;
     internal int Method;
     internal long Offset;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>Where this line begins in the archive.</summary>
+    internal long Place;
+#endif
   }
 
   public sealed class ArchiveListing {
@@ -139,6 +143,9 @@ namespace NeuroGrid.Core {
         int nameLength = U16(bytes, at + 28), extraLength = U16(bytes, at + 30), next = at + 46 + nameLength + extraLength + U16(bytes, at + 32);
         if (next > bytes.Length) throw Broken();
         list.Add(ReadEntry(bytes, at, nameLength, extraLength));
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        list[list.Count - 1].Place = offset + at;
+#endif
         at = next;
       }
       return list;
@@ -411,10 +418,14 @@ namespace NeuroGrid.Core {
       var expected = new List<(long Size, uint Crc)>();
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       using (var file = Win32.Create(path))
-#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-      using (var file = Linux.Create(path))
-#endif
       using (var archive = new ZipArchive(file, ZipArchiveMode.Create, false, Encoding.UTF8)) {
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // By their place among all entries.
+      var literal = new Dictionary<int, string>();
+      var packed = 0;
+      using var file = Linux.Create(path);
+      using (var archive = new ZipArchive(file, ZipArchiveMode.Create, true, Encoding.UTF8)) {
+#endif
         var tops = new HashSet<string>(Paths.Comparer);
         foreach (var tree in trees) {
           var top = Paths.Name(tree.From);
@@ -432,6 +443,12 @@ namespace NeuroGrid.Core {
               var entryName = top + part.Below;
 #endif
               var entry = Pack(archive, from, part, entryName, flow, skipped);
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+              if (entry.Size >= 0) {
+                if (entryName.IndexOf('\\') >= 0) literal[packed] = entryName;
+                packed++;
+              }
+#endif
               expected.Add(entry);
               if (entry.Size >= 0 && Transfer.HasStreams(from)) streamsLost(from);
             }
@@ -441,6 +458,9 @@ namespace NeuroGrid.Core {
         expected.RemoveAll(entry => entry.Size < 0);
       }
       if (expected.Count == 0) throw new Fail(Trouble.Other, skipped[0]);
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      KeepBackslashes(file, path, literal);
+#endif
       finishing();
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Win32.Flush(path);
@@ -453,8 +473,31 @@ namespace NeuroGrid.Core {
       var entries = ReadDirectory(written, watch.Token);
       var good = entries.Count == expected.Count;
       for (var i = 0; good && i < entries.Count; i++) good = entries[i].Size == expected[i].Size && entries[i].Crc == expected[i].Crc;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      foreach (var pair in literal) good = good && entries[pair.Key].Path == pair.Value;
+#endif
       if (!good) throw new Fail(Trouble.Other, () => L.T("das Archiv ist nicht vollständig geworden", "the archive did not become complete"));
     }
+
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>
+    /// .NET notes every entry as made by DOS, where a backslash separates folders. Every program that unpacks it would make folders of such a name. So these are
+    /// noted as made by Unix, together with the rights, which would otherwise be read as none at all.
+    /// </summary>
+    static void KeepBackslashes(Stream file, string path, Dictionary<int, string> literal) {
+      if (literal.Count == 0) return;
+      List<ArchiveEntry> entries;
+      using (var written = Linux.OpenRead(path)) entries = ReadDirectory(written, CancellationToken.None);
+      foreach (var n in literal.Keys) {
+        if (n >= entries.Count) return;
+        file.Position = entries[n].Place + 5;
+        file.WriteByte(3);
+        var rights = entries[n].IsFolder ? 0x41ed0010 : 0x81a40000; // drwxr-xr-x, -rw-r--r--
+        file.Position = entries[n].Place + 38;
+        file.Write(BitConverter.GetBytes((uint)rights), 0, 4);
+      }
+    }
+#endif
 
     /// <summary>Size and checksum of the new entry. The size is -1 if there is none.</summary>
     static (long Size, uint Crc) Pack(ZipArchive archive, string from, Part part, string name, IFlow flow, List<Func<string>> skipped) {

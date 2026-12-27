@@ -622,25 +622,16 @@ namespace NeuroGrid.Core {
       }
     }
 
+    /// <summary>Not of links. Also works for what nobody may read, such as a folder of mode 0, so it is not opened for reading.</summary>
     public static void SetMode(string path, ushort mode) {
       EnsureWriteAllowed(path);
       var bytes = ToBytesZ(path);
       int fd;
-      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0);
-      if (fd < 0 && Errno == EACCES) {
-        // Without the right to read it cannot be opened, but its owner may still change its rights. This handle does not lead anywhere else either.
-        fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_PATH | O_NOFOLLOW | O_CLOEXEC, 0);
-        if (fd < 0) return;
-        try {
-          fixed (byte* p = ToBytesZ("/proc/self/fd/" + fd)) fchmodat(AT_FDCWD, p, (uint)(mode & 0x1FF), 0);
-        } finally {
-          close(fd);
-        }
-        return;
-      }
+      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_PATH | O_NOFOLLOW | O_CLOEXEC, 0);
       if (fd < 0) return;
       try {
-        fchmod(fd, (uint)(mode & 0x1FF));
+        // A handle like this knows no fchmod. For a link, Linux refuses this way.
+        fixed (byte* p = ToBytesZ($"/proc/self/fd/{fd}")) fchmodat(AT_FDCWD, p, (uint)(mode & 0x1FF), 0);
       } finally {
         close(fd);
       }
