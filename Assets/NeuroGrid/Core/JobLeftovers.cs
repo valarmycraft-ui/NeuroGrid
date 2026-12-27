@@ -38,7 +38,8 @@ namespace NeuroGrid.Core {
     const string Sign = "NeuroGrid-";
     static IntPtr sign;
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-    static string notesHome;
+    /// <summary>Of the last one that was made. Tests let go of it before they remove their folder, or the next delete would make it anew.</summary>
+    internal static string notesHome;
     static FileStream delFile;
     static readonly List<(string From, string Temp)> pendingDeletes = new List<(string, string)>();
     static int lockFd = -1;

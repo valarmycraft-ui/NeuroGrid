@@ -106,6 +106,7 @@ namespace NeuroGrid.Core {
     [DllImport(LibC, SetLastError = true)] static extern int symlinkat(byte* target, int newdirfd, byte* linkpath);
     [DllImport(LibC, SetLastError = true)] static extern int fsync(int fd);
     [DllImport(LibC, SetLastError = true)] static extern int fchmod(int fd, uint mode);
+    [DllImport(LibC, SetLastError = true)] static extern int fchmodat(int dirfd, byte* path, uint mode, int flags);
     [DllImport(LibC, SetLastError = true)] static extern int futimens(int fd, Timespec* times);
     [DllImport(LibC, SetLastError = true)] static extern int ftruncate(int fd, long length);
     [DllImport(LibC, SetLastError = true)] static extern int ioctl(int fd, ulong request, int arg);
@@ -620,14 +621,16 @@ namespace NeuroGrid.Core {
       }
     }
 
+    /// <summary>Not of links. Also works for what nobody may read, such as a folder of mode 0, so it is not opened for reading.</summary>
     public static void SetMode(string path, ushort mode) {
       EnsureWriteAllowed(path);
       var bytes = ToBytesZ(path);
       int fd;
-      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0);
+      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_PATH | O_NOFOLLOW | O_CLOEXEC, 0);
       if (fd < 0) return;
       try {
-        fchmod(fd, (uint)(mode & 0x1FF));
+        // A handle like this knows no fchmod. For a link, Linux refuses this way.
+        fixed (byte* p = ToBytesZ($"/proc/self/fd/{fd}")) fchmodat(AT_FDCWD, p, (uint)(mode & 0x1FF), 0);
       } finally {
         close(fd);
       }
