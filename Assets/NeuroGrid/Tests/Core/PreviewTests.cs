@@ -200,6 +200,28 @@ namespace NeuroGrid.Tests {
       }
     }
 
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>Two threads that wait for the same lock would keep Mono from ending the program.</summary>
+    [Test] public void Idle_threads_leave_when_the_program_ends() {
+      using (var both = new Barrier(2)) {
+        var threads = new Thread[2];
+        var tasks = Enumerable.Range(0, 2).Select(i => ShellThreads.Run("/x.gut", "end", 5000, default, () => {
+          threads[i] = Thread.CurrentThread;
+          return both.SignalAndWait(4000);
+        })).ToArray();
+        foreach (var task in tasks) Assert.IsTrue(Wait(task));
+        Thread.Sleep(100);
+        try {
+          Disk.LetGo();
+          foreach (var thread in threads) Assert.IsTrue(thread.Join(1000), "still waits");
+        } finally {
+          DiskThreads.Stay();
+        }
+        Assert.AreEqual(5, Wait(ShellThreads.Run("/x.gut", "end", 5000, default, () => 5)), "and others come when they are needed");
+      }
+    }
+#endif
+
     [Test] public void Names_types_in_the_language_of_the_surface() {
       foreach (var english in new[] { false, true }) {
         L.English = english;

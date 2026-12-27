@@ -97,8 +97,9 @@ namespace NeuroGrid.App {
       new Thread(() => {
         Thread.Sleep(FarewellBusyMs + FarewellMs);
         // The picture hangs, so Finish never came. The settings are saved by now, and the jobs had their time.
-        if (Leaving) Environment.Exit(1);
+        if (Leaving) _exit(1);
       }) { IsBackground = true, Name = "NeuroGrid Leave watch" }.Start();
+      Alarm(FarewellBusyMs + FarewellMs);
       var begin = Time.realtimeSinceStartup;
       // Not for the moment it usually takes, and again before the note goes away.
       for (var tell = begin + NoteAfter; tidying.IsAlive && Time.realtimeSinceStartup - begin < FarewellBusyMs / 1000f;) {

@@ -417,6 +417,13 @@ namespace NeuroGrid.Core {
       thread.Start();
     }
 
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>The program ends. Mono hangs while it ends if two threads still wait for the same lock, so the idle ones leave now. After DiskThreads.LetGo.</summary>
+    internal static void LetGo() {
+      lock (gate) Monitor.PulseAll(gate);
+    }
+#endif
+
     /// <summary>Call with the lock.</summary>
     private static void Begin() {
       running++;
@@ -432,6 +439,12 @@ namespace NeuroGrid.Core {
             idle++;
             var called = Monitor.Wait(gate, 3000);
             idle--;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+            if (DiskThreads.IsLetGo) {
+              running--;
+              return;
+            }
+#endif
             if (waiting.Count == 0) {
               if (called) continue;
               running--;

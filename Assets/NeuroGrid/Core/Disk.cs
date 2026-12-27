@@ -392,7 +392,14 @@ namespace NeuroGrid.Core {
     /// For the end of the program: whatever still waits for a drive or a computer in the network fails from now on, so that it does not keep the program from ending.
     /// Returns at once. Running jobs are not disturbed, and settings can still be saved. Jobs.Dispose does this, too.
     /// </summary>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     public static void LetGo() => DiskThreads.LetGo();
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    public static void LetGo() {
+      DiskThreads.LetGo();
+      ShellThreads.LetGo();
+    }
+#endif
 
     // Threads. Not those of the pool: a drive that does not answer keeps them waiting for minutes, and the whole program would run out of them.
 
