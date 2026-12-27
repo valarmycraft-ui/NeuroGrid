@@ -320,8 +320,9 @@ namespace NeuroGrid.Core {
             // The one who asked may be gone by then, but the next one gets the same answer.
             if (Reach.To(top)) ListDrive(top, found);
             else found = null;
-          } catch (Exception error) when (error is Fail || error is FileTrouble || error is IOException) {
-            // Without a trash that can be read.
+          } catch (Exception error) {
+            // Without a trash that can be read. Nothing may escape from here, as nobody is above this thread.
+            if (error is Fail { Kind: Trouble.Unreachable }) found = null;
           } finally {
             lock (asking) asking.Remove(top);
             answer.SetResult(found);

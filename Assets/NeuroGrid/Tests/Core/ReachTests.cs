@@ -149,6 +149,38 @@ namespace NeuroGrid.Tests {
     }
 
     [Test]
+    public void NothingIsCheckedWithAPathThatCouldNotBeResolved() {
+      var nas = Mount("nfs4", "nas");
+      Linux.CreateSymlink(at.At("link"), nas);
+      Disk.LetGo();
+      Assert.AreEqual(Trouble.Unreachable, Assert.Throws<Fail>(() => Linux.RealPath(at.At("link"))).Kind);
+      var before = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+      try {
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", at.At("link"));
+        Assert.IsTrue(Guard.BuildProtected(out var isWhole).Contains(at.At("link")));
+        Assert.IsFalse(isWhole);
+        silent = false;
+        Assert.IsTrue(Guard.BuildProtected(out isWhole).Contains(nas), "the place it leads to");
+        Assert.IsTrue(isWhole);
+      } finally {
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", before);
+      }
+    }
+
+    [Test]
+    public void ATargetIsMountedBeforeItIsLookedAt() {
+      silent = false;
+      var lazy = Mount("autofs", "bald");
+      var asked = false;
+      Reach.TestSilent = _ => {
+        asked = true;
+        return false;
+      };
+      Assert.AreEqual(lazy, Guard.Target(lazy));
+      Assert.IsTrue(asked);
+    }
+
+    [Test]
     public void TheTrashOfOtherDrivesIsStillShown() {
       var nas = Mount("nfs4", "nas");
       var other = Mount("ext4", "platte");

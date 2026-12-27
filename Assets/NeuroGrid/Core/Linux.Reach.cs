@@ -233,8 +233,15 @@ namespace NeuroGrid.Core {
       var path = Linux.ToBytesZ(question.MountPoint);
       var memory = Marshal.AllocHGlobal(AnswerSize + path.Length);
       Marshal.Copy(path, 0, memory + AnswerSize, path.Length);
-      ulong thread;
-      if (pthread_create(&thread, IntPtr.Zero, code, memory) != 0) {
+      ulong thread = 0;
+      int error;
+      try {
+        error = pthread_create(&thread, IntPtr.Zero, code, memory);
+      } catch (EntryPointNotFoundException) {
+        // Before glibc 2.34 threads were in a library of their own.
+        error = -1;
+      }
+      if (error != 0) {
         Marshal.FreeHGlobal(memory);
         return false;
       }

@@ -600,7 +600,7 @@ namespace NeuroGrid.Core {
           } else {
             // From the top, so that nothing further down can be exchanged unnoticed once it is watched.
             var good = WatchAbove(folder.Path, wanted);
-            var real = Reach.To(folder.Path, true, Reach.Glance) ? Linux.RealPath(folder.Path) : folder.Path;
+            var real = RealPath(folder.Path);
             // On another drive somebody else would have to report, for instance a server that does not.
             var near = Paths.Same(real, folder.Path) || Paths.Same(Paths.RootOf(real), root);
             if (near && !Paths.Same(real, folder.Path)) good &= WatchAbove(real, wanted);
@@ -621,6 +621,14 @@ namespace NeuroGrid.Core {
           folder.Ready.TrySetResult(true);
         }
         foreach (var path in watched.Keys.Where(path => !wanted.Contains(path)).ToList()) Forget(path);
+      }
+
+      static string RealPath(string path) {
+        try {
+          return Reach.To(path, true, Reach.Glance) ? Linux.RealPath(path) : path;
+        } catch (Fail) {
+          return path;
+        }
       }
 
       /// <summary>False if something above it cannot be watched, although it is there.</summary>
