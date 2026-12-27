@@ -17,6 +17,7 @@ namespace NeuroGrid.Tests {
       Assert.IsNull(history.Current ?? history.Previous ?? history.Next);
       history.Back();
       history.Forward();
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       history = Visited("", "C:\\", "C:\\a", "c:\\A", "C:\\a\\b");
       Assert.AreEqual("hub C:\\ C:\\a *C:\\a\\b", Shown(history));
       history.Current.Stood = new Placement(1, 0, 2, 90);
@@ -32,6 +33,23 @@ namespace NeuroGrid.Tests {
       history.Visit("D:\\");
       Assert.AreEqual("hub C:\\ C:\\a *D:\\", Shown(history));
       Assert.IsNull(history.Next);
+#else
+      history = Visited("", "/", "/a", "/a", "/a/b");
+      Assert.AreEqual("hub / /a */a/b", Shown(history));
+      history.Current.Stood = new Placement(1, 0, 2, 90);
+      Assert.AreEqual("/a", history.Previous.Path);
+      history.Back();
+      history.Back();
+      Assert.AreEqual("hub */ /a /a/b", Shown(history));
+      history.Forward();
+      history.Forward();
+      history.Forward();
+      Assert.AreEqual(90, history.Current.Stood.Value.Yaw);
+      history.Back();
+      history.Visit("/b");
+      Assert.AreEqual("hub / /a */b", Shown(history));
+      Assert.IsNull(history.Next);
+#endif
     }
 
     [Test] public void Never_leads_to_the_same_place_twice() {
@@ -49,6 +67,7 @@ namespace NeuroGrid.Tests {
     }
 
     [Test] public void Follows_renamed_folders_and_forgets_deleted_ones() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var history = Visited("", "C:\\a", "C:\\a\\b", "C:\\ab", "C:\\a\\b\\c");
       history.Moved("C:\\a", "C:\\x");
       Assert.AreEqual("hub C:\\x C:\\x\\b C:\\ab *C:\\x\\b\\c", Shown(history));
@@ -56,6 +75,15 @@ namespace NeuroGrid.Tests {
       Assert.AreEqual("hub C:\\x C:\\ab *C:\\x\\b\\c", Shown(history), "the user is still there");
       history.Visit("C:\\x", true);
       Assert.AreEqual("hub C:\\x C:\\ab *C:\\x", Shown(history));
+#else
+      var history = Visited("", "/a", "/a/b", "/ab", "/a/b/c");
+      history.Moved("/a", "/x");
+      Assert.AreEqual("hub /x /x/b /ab */x/b/c", Shown(history));
+      history.Gone(new[] { "/x/b" });
+      Assert.AreEqual("hub /x /ab */x/b/c", Shown(history), "the user is still there");
+      history.Visit("/x", true);
+      Assert.AreEqual("hub /x /ab */x", Shown(history));
+#endif
     }
 
     [Test] public void Has_an_end() {

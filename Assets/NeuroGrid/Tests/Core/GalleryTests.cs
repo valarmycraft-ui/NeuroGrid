@@ -48,7 +48,11 @@ namespace NeuroGrid.Tests {
             Assert.AreEqual(690, gallery.All.Select(entry => entry.Path).Distinct().Count());
             Assert.AreEqual((50, 640), (gallery.Folders, gallery.Files));
             foreach (var entry in listing.Folders.Concat(listing.Files)) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
               Assert.IsTrue(gallery.Find(entry.Path.ToUpperInvariant(), out var sector, out var slot));
+#else
+              Assert.IsTrue(gallery.Find(entry.Path, out var sector, out var slot));
+#endif
               Assert.AreSame(entry, sector.Items[slot]);
               Assert.AreEqual(entry.IsFolder ? SectorKind.Crates : SectorKind.Shelf, sector.Kind);
               Assert.AreSame(sector, gallery.ById(sector.Id));

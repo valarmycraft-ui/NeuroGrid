@@ -265,15 +265,23 @@ namespace NeuroGrid.Core {
           if (zDiff != 0) continue;
           continue;
         }
-        var ca = FoldChar(a[ia++]);
-        var cb = FoldChar(b[ib++]);
+        var ca = FoldChar(a[ia]);
+        var cb = FoldChar(b[ib]);
+        var ra = CharRank(ca);
+        var rb = CharRank(cb);
+        if (ra != rb) return ra - rb;
         if (ca != cb) return ca - cb;
+        ia++;
+        ib++;
       }
       if (ia != a.Length || ib != b.Length) return (a.Length - ia) - (b.Length - ib);
       return string.CompareOrdinal(a, b);
     }
 
     static bool IsAsciiDigit(char c) => c >= '0' && c <= '9';
+
+    /// <summary>Explorer-style ordering: punctuation/symbols before digits before letters.</summary>
+    static int CharRank(char c) => IsAsciiDigit(c) ? 1 : char.IsLetter(c) ? 2 : 0;
 
     static char FoldChar(char c) {
       if (c >= 'A' && c <= 'Z') return (char)(c + 32);

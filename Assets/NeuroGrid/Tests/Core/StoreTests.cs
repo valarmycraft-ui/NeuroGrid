@@ -62,6 +62,7 @@ namespace NeuroGrid.Tests {
         settings.Warp = WarpLevel.Intense;
         settings.Volume = 0;
         settings.DefaultView = new View(GroupBy.Age, SortBy.Size, true, true);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         settings.Shares.Add("\\\\server\\Größe 😀");
         Assert.IsTrue(settings.ToggleFavorite("C:\\Ärzte"));
         Assert.IsTrue(settings.IsFavorite("c:\\ärzte"));
@@ -85,9 +86,36 @@ namespace NeuroGrid.Tests {
         Assert.IsTrue(store.Settings.English && store.Settings.TutorialDone && !store.Settings.LeftHanded);
         Assert.AreEqual(1, store.Settings.Favorites.Count);
       }
+#else
+        settings.Shares.Add("/mnt/Größe 😀");
+        Assert.IsTrue(settings.ToggleFavorite("/home/Ärzte"));
+        Assert.IsTrue(settings.IsFavorite("/home/Ärzte"));
+        Assert.IsFalse(settings.IsFavorite("/home/ärzte"));
+        Assert.IsTrue(settings.ToggleFavorite("/mnt/data"));
+        Assert.IsFalse(settings.ToggleFavorite("/mnt/data"));
+        store.Save();
+        Assert.IsTrue(L.English);
+      }
+      L.English = false;
+      Assert.AreEqual(1, changes);
+      Assert.AreEqual(new[] { "settings.json" }, Directory.GetFiles(folder.Path).Select(Path.GetFileName));
+      using (var store = new Store(folder.Path)) {
+        var settings = store.Settings;
+        Assert.IsFalse(store.Fresh);
+        Assert.IsTrue(L.English && settings.English && settings.LeftHanded && settings.ShowHidden && settings.TutorialDone && !settings.Vignette && !settings.Seated);
+        Assert.AreEqual((-0.15f, 45f, WarpLevel.Intense, 0f), (settings.HeightOffset, settings.TurnStep, settings.Warp, settings.Volume));
+        Assert.AreEqual(new View(GroupBy.Age, SortBy.Size, true, true), settings.DefaultView);
+        Assert.AreEqual(new[] { "/mnt/Größe 😀" }, settings.Shares);
+        Assert.AreEqual(new[] { "/home/Ärzte" }, settings.Favorites);
+        store.ResetSettings();
+        Assert.IsTrue(store.Settings.English && store.Settings.TutorialDone && !store.Settings.LeftHanded);
+        Assert.AreEqual(1, store.Settings.Favorites.Count);
+      }
+#endif
     }
 
     [Test] public void Leaves_out_what_is_not_valid() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       File.WriteAllText(SettingsFile, "{\"english\":1,\"seated\":true,\"volume\":7,\"turnStep\":\"45\",\"heightOffset\":1e300,\"warp\":\"2\",\"sounds\":null,\"unbekannt\":{},\"favorites\":[\"C:\\\\a\",3,\"\",\"c:\\\\A\",null,\"2020-01-01T00:00:00Z\"],\"shares\":7,\"defaultView\":{\"group\":\"Quatsch\",\"sort\":\"Date\"}}");
       using (var store = new Store(folder.Path)) {
         var settings = store.Settings;
@@ -97,6 +125,17 @@ namespace NeuroGrid.Tests {
         Assert.IsEmpty(settings.Shares);
         Assert.AreEqual(new View(sort: SortBy.Date), settings.DefaultView);
       }
+#else
+      File.WriteAllText(SettingsFile, "{\"english\":1,\"seated\":true,\"volume\":7,\"turnStep\":\"45\",\"heightOffset\":1e300,\"warp\":\"2\",\"sounds\":null,\"unbekannt\":{},\"favorites\":[\"/a\",3,\"\",\"/a\",null,\"2020-01-01T00:00:00Z\"],\"shares\":7,\"defaultView\":{\"group\":\"Quatsch\",\"sort\":\"Date\"}}");
+      using (var store = new Store(folder.Path)) {
+        var settings = store.Settings;
+        Assert.IsTrue(settings.Seated && settings.Sounds && !settings.English);
+        Assert.AreEqual((0.5f, 30f, 0f, WarpLevel.Comfort), (settings.Volume, settings.TurnStep, settings.HeightOffset, settings.Warp));
+        Assert.AreEqual(new[] { "/a", "2020-01-01T00:00:00Z" }, settings.Favorites);
+        Assert.IsEmpty(settings.Shares);
+        Assert.AreEqual(new View(sort: SortBy.Date), settings.DefaultView);
+      }
+#endif
     }
 
     [TestCase(""), TestCase("{\"seated\":tr"), TestCase("[1]"), TestCase("\0\0\0\0")]
@@ -135,12 +174,27 @@ namespace NeuroGrid.Tests {
       using (var store = new Store(folder.Path)) {
         store.Save();
         Assert.IsTrue(store.Flush());
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.Read)) {
           store.Settings.Seated = true;
           store.Save();
           Assert.IsFalse(store.Flush());
           Assert.IsNotNull(store.Failure);
         }
+#else
+        var prevRoot = Linux.TestWriteRoot;
+        Linux.TestWriteRoot = folder.Path;
+        try {
+          Linux.SetMode(folder.Path, 0x16D /* 0555 read-only dir */);
+          store.Settings.Seated = true;
+          store.Save();
+          Assert.IsFalse(store.Flush());
+          Assert.IsNotNull(store.Failure);
+        } finally {
+          Linux.SetMode(folder.Path, 0x1ED /* 0755 */);
+          Linux.TestWriteRoot = prevRoot;
+        }
+#endif
         Assert.IsTrue(store.Flush());
         Assert.IsNull(store.Failure);
       }
@@ -150,18 +204,20 @@ namespace NeuroGrid.Tests {
     [Test] public void Another_folder_by_environment() {
       var before = Environment.GetEnvironmentVariable("NEUROGRID_DATA");
       try {
-        Environment.SetEnvironmentVariable("NEUROGRID_DATA", folder["neu\\tiefer"]);
+        var nested = Path.Combine(folder.Path, "neu", "tiefer");
+        Environment.SetEnvironmentVariable("NEUROGRID_DATA", nested);
         using (var store = new Store()) {
-          Assert.AreEqual(folder["neu\\tiefer"], store.Folder);
+          Assert.AreEqual(nested, store.Folder);
           store.Save();
         }
-        Assert.IsTrue(File.Exists(folder["neu\\tiefer\\settings.json"]));
+        Assert.IsTrue(File.Exists(Path.Combine(nested, "settings.json")));
       } finally {
         Environment.SetEnvironmentVariable("NEUROGRID_DATA", before);
       }
     }
 
     [Test] public void Remembers_rooms() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       using (var store = new Store(folder.Path)) {
         Assert.IsFalse(store.Memory.Of("C:\\a").HasLayout);
         Assert.AreEqual(0, store.Memory.Count, "looking leaves no trace");
@@ -184,6 +240,30 @@ namespace NeuroGrid.Tests {
         Assert.IsTrue(memory.Open.Contains("Büro"));
         Assert.AreEqual((new View(GroupBy.Type), "Letter:S:1", (string)null), (memory.View, memory.ShelfSector, memory.CrateSector));
       }
+#else
+      using (var store = new Store(folder.Path)) {
+        Assert.IsFalse(store.Memory.Of("/a").HasLayout);
+        Assert.AreEqual(0, store.Memory.Count, "looking leaves no trace");
+        store.Memory.Change("/a", memory => {
+          memory.View = new View(GroupBy.Type);
+          memory.Crates["Büro"] = new Placement(1.5f, 0, -2, 370);
+          memory.Open.Add("Büro");
+          memory.ShelfSector = "Letter:S:1";
+        });
+        var copy = store.Memory.Of("/a");
+        copy.Open.Clear();
+        Assert.IsTrue(store.Memory.Of("/a").Open.Contains("Büro"), "copies change nothing");
+        Assert.AreEqual(new View(GroupBy.Type), store.ViewOf("/a"));
+        Assert.AreEqual(store.Settings.DefaultView, store.ViewOf("/b"));
+      }
+      using (var store = new Store(folder.Path)) {
+        var memory = store.Memory.Of("/a");
+        var place = memory.Crates["Büro"];
+        Assert.AreEqual((1.5f, 0f, -2f, 370f), (place.X, place.Y, place.Z, place.Yaw));
+        Assert.IsTrue(memory.Open.Contains("Büro"));
+        Assert.AreEqual((new View(GroupBy.Type), "Letter:S:1", (string)null), (memory.View, memory.ShelfSector, memory.CrateSector));
+      }
+#endif
     }
 
     [Test] public void Resets_keep_the_view_and_can_be_undone() {
@@ -227,6 +307,7 @@ namespace NeuroGrid.Tests {
     [Test] public void Memory_follows_renamed_folders() {
       using (var store = new Store(folder.Path)) {
         var memory = store.Memory;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         memory.Change("C:\\a", room => {
           room.Open.Add("sub");
           room.Crates["sub"] = new Placement(1, 0, 0, 0);
@@ -239,6 +320,20 @@ namespace NeuroGrid.Tests {
         memory.Moved("C:\\a\\Neu", "D:\\Neu");
         Assert.IsFalse(memory.Of("C:\\a").HasLayout || memory.Of("D:\\").HasLayout, "its place in one room means nothing in another");
         Assert.IsTrue(memory.Of("D:\\Neu").HasLayout);
+#else
+        memory.Change("/a", room => {
+          room.Open.Add("sub");
+          room.Crates["sub"] = new Placement(1, 0, 0, 0);
+        });
+        memory.Change("/a/sub", room => room.Open.Add("innen"));
+        memory.Change("/a/sub/innen", room => room.Open.Add("z"));
+        memory.Moved("/a/sub", "/a/Neu");
+        Assert.IsTrue(memory.Of("/a").Open.Contains("Neu") && memory.Of("/a").Crates.ContainsKey("Neu") && !memory.Of("/a").Open.Contains("sub"));
+        Assert.IsTrue(memory.Of("/a/Neu").Open.Contains("innen") && memory.Of("/a/Neu/innen").HasLayout && !memory.Of("/a/sub").HasLayout);
+        memory.Moved("/a/Neu", "/b/Neu");
+        Assert.IsFalse(memory.Of("/a").HasLayout || memory.Of("/b").HasLayout, "its place in one room means nothing in another");
+        Assert.IsTrue(memory.Of("/b/Neu").HasLayout);
+#endif
       }
     }
 

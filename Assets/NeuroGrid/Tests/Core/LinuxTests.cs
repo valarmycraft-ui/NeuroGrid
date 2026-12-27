@@ -12,6 +12,15 @@ namespace NeuroGrid.Tests {
   /// <summary>Linux-specific tests covering reading edge cases, CP850, mountinfo, freedesktop Trash, and all 12 Stage-4 mandatory safety cases.</summary>
   public class LinuxTests {
     [Test]
+    public void RunTool_preserves_special_characters_in_arguments() {
+      var tricky = new[] { "with space", "with'quote", "with\"double", "back\\slash", "äöü ß", "a,b", "new\nline", "$HOME" };
+      var (rc, stdout, stderr) = Linux.RunTool("python3", new[] { "-c", "import sys; sys.stdout.buffer.write(b'\\0'.join(a.encode('utf-8') for a in sys.argv[1:]))" }.Concat(tricky).ToArray(), 5000, default);
+      Assert.AreEqual(0, rc, stderr);
+      var parsed = Encoding.UTF8.GetString(stdout).Split('\0');
+      CollectionAssert.AreEqual(tricky, parsed);
+    }
+
+    [Test]
     public void Cp850_decodes_german_umlauts_without_editor_codepages() {
       // CP850: ä=0x84, ö=0x94, ü=0x81, Ä=0x8E, Ö=0x99, Ü=0x9A, ß=0xE1
       var decoded = Linux.OldText(new byte[] { 0x84, 0x94, 0x81, 0x8E, 0x99, 0x9A, 0xE1 });
@@ -161,8 +170,9 @@ namespace NeuroGrid.Tests {
       File.WriteAllText(victim, "safe");
       var fake = Path.Combine(test.Path, "fake-dir");
       Linux.CreateSymlink(fake, outside);
-      Assert.Catch<Fail>(() => Linux.Delete(fake, f => f.IsFolder && !f.IsLink));
+      Assert.IsFalse(Linux.Delete(fake, f => f.IsFolder && !f.IsLink));
       Assert.IsTrue(File.Exists(victim));
+      Assert.AreEqual("safe", File.ReadAllText(victim));
     }
 
     [Test]
@@ -174,16 +184,19 @@ namespace NeuroGrid.Tests {
       using var jobs = new Jobs(new JobTools { Home = Path.Combine(test.Path, ".notes"), Bin = LinuxTrash.Real });
       var copy = jobs.Copy(new[] { srcA, srca }, dst);
       TestFolder.Until(() => copy.Finished, "copy finished");
+      Assert.AreEqual(JobState.Done, copy.State, copy.Message);
       Assert.AreEqual("UPPER", File.ReadAllText(Path.Combine(dst, "A.txt")));
       Assert.AreEqual("lower", File.ReadAllText(Path.Combine(dst, "a.txt")));
 
       var trash = jobs.Trash(new[] { Path.Combine(dst, "A.txt") });
       TestFolder.Until(() => trash.Finished, "trash finished");
+      Assert.AreEqual(JobState.Done, trash.State, trash.Message);
       Assert.IsFalse(File.Exists(Path.Combine(dst, "A.txt")));
       Assert.IsTrue(File.Exists(Path.Combine(dst, "a.txt")));
 
       var undo = jobs.Undo();
       TestFolder.Until(() => undo.Finished, "undo finished");
+      Assert.AreEqual(JobState.Done, undo.State, undo.Message);
       Assert.AreEqual("UPPER", File.ReadAllText(Path.Combine(dst, "A.txt")));
     }
 
@@ -192,9 +205,9 @@ namespace NeuroGrid.Tests {
       using var test = new TestFolder("m07-self");
       var dir = test.Folder("dir");
       var sub = test.Folder("dir", "sub");
-      var link = Path.Combine(test.Path, "link-to-dir");
-      Linux.CreateSymlink(link, dir);
-      Assert.Catch<Fail>(() => Guard.Source(link, Linux.RealPath(sub)));
+      var linkToSub = Path.Combine(test.Path, "link-to-sub");
+      Linux.CreateSymlink(linkToSub, sub);
+      Assert.Catch<Fail>(() => Guard.Source(dir, Linux.RealPath(linkToSub)));
       Assert.Catch<Fail>(() => Guard.Source(dir, Linux.RealPath(sub)));
     }
 
@@ -288,6 +301,115 @@ namespace NeuroGrid.Tests {
       var leftovers = TempNotes.Find(notesHome);
       Assert.AreEqual(1, leftovers.Count);
       Assert.AreEqual(tmpPath, leftovers[0].Path);
+    }
+
+    [Test]
+    public void Real_two_process_flock_detects_live_program() {
+      using var test = new TestFolder("flock-2proc");
+      var notesHome = test.Folder(".notes");
+      using var notes = new TempNotes(notesHome);
+      var lockFile = Path.Combine(notesHome, "unfinished-ab12cd-999999.txt");
+      var readyFile = Path.Combine(test.Path, "ready");
+      var info = Linux.CleanStartInfo(Linux.FindTool("python3"), "-c",
+        "import fcntl, sys, time\n" +
+        "f = open(sys.argv[1], 'w')\n" +
+        "fcntl.flock(f, fcntl.LOCK_EX)\n" +
+        "open(sys.argv[2], 'w').write('ok')\n" +
+        "time.sleep(10)\n",
+        lockFile, readyFile);
+      using var proc = System.Diagnostics.Process.Start(info);
+      try {
+        TestFolder.Until(() => File.Exists(readyFile), "child locked file");
+        Assert.IsTrue(TempNotes.IsBeingMade(".neurogrid-ab12cd112233.tmp".AsSpan()));
+      } finally {
+        try { proc.Kill(); proc.WaitForExit(3000); } catch { }
+      }
+      Assert.IsFalse(TempNotes.IsBeingMade(".neurogrid-ab12cd112233.tmp".AsSpan()));
+    }
+
+    [Test]
+    public void Real_sigkill_during_pending_delete_recovers() {
+      using var test = new TestFolder("sigkill-del");
+      var notesHome = test.Folder(".notes");
+      var victim = test.File("victim.txt", "precious-bytes");
+      var temp = Path.Combine(test.Path, ".neurogrid-del-beef00112233.rm");
+      var delNote = Path.Combine(notesHome, "deleting-beef00-112233.txt");
+      var readyFile = Path.Combine(test.Path, "ready");
+      var info = Linux.CleanStartInfo(Linux.FindTool("python3"), "-c",
+        "import os, sys, time\n" +
+        "orig, tmp, note, ready = sys.argv[1:5]\n" +
+        "open(note, 'w').write(orig + '\\t' + tmp + '\\n')\n" +
+        "os.rename(orig, tmp)\n" +
+        "open(ready, 'w').write('renamed')\n" +
+        "time.sleep(30)\n",
+        victim, temp, delNote, readyFile);
+      using var proc = System.Diagnostics.Process.Start(info);
+      TestFolder.Until(() => File.Exists(readyFile), "child renamed before kill");
+      proc.Kill(); // sends SIGKILL on Linux
+      proc.WaitForExit(3000);
+      Assert.IsFalse(File.Exists(victim));
+      Assert.IsTrue(File.Exists(temp));
+
+      TempNotes.RecoverPendingDeletes(notesHome);
+      Assert.IsTrue(File.Exists(victim));
+      Assert.IsFalse(File.Exists(temp));
+      Assert.AreEqual("precious-bytes", File.ReadAllText(victim));
+    }
+
+    [Test]
+    public void Real_sigkill_during_copy_leaves_leftover_and_keeps_original() {
+      using var test = new TestFolder("sigkill-copy");
+      var notesHome = test.Folder(".notes");
+      var target = test.Folder("target");
+      var original = test.File("orig.bin", "original-data");
+      var tmpPath = Path.Combine(target, ".neurogrid-cafe00112233.tmp");
+      var noteFile = Path.Combine(notesHome, "unfinished-cafe00-112233.txt");
+      var readyFile = Path.Combine(test.Path, "ready");
+      var info = Linux.CleanStartInfo(Linux.FindTool("python3"), "-c",
+        "import fcntl, sys, time\n" +
+        "target, tmp, note, ready = sys.argv[1:5]\n" +
+        "f = open(note, 'w'); f.write(target + '\\n'); f.flush()\n" +
+        "fcntl.flock(f, fcntl.LOCK_EX)\n" +
+        "open(tmp, 'wb').write(b'partial')\n" +
+        "open(ready, 'w').write('copying')\n" +
+        "time.sleep(30)\n",
+        target, tmpPath, noteFile, readyFile);
+      using var proc = System.Diagnostics.Process.Start(info);
+      TestFolder.Until(() => File.Exists(readyFile), "child started partial copy");
+      proc.Kill(); // sends SIGKILL on Linux
+      proc.WaitForExit(3000);
+
+      var leftovers = TempNotes.Find(notesHome);
+      Assert.AreEqual(1, leftovers.Count);
+      Assert.AreEqual(tmpPath, leftovers[0].Path);
+      Assert.AreEqual("original-data", File.ReadAllText(original));
+    }
+
+    [Test]
+    public void Cross_device_move_between_cache_and_tmp_keeps_integrity() {
+      using var test = new TestFolder("xdev-real");
+      var tmpRoot = "/tmp/neurogrid-xdev-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+      if (Linux.Look(test.Path).Dev == Linux.Look("/tmp").Dev) {
+        Assert.Ignore("/tmp liegt auf demselben Gerät wie ~/.cache");
+        return;
+      }
+      var prevWriteRoot = Linux.TestWriteRoot;
+      var prevEnabled = Linux.WritesEnabled;
+      Directory.CreateDirectory(tmpRoot);
+      try {
+        Linux.WritesEnabled = true; // allow both test.Path and tmpRoot strictly inside this test
+        var src = test.File("move-me.txt", "across-devices-ok");
+        using var jobs = new Jobs(new JobTools { Home = Path.Combine(test.Path, ".notes"), Bin = LinuxTrash.Real });
+        var job = jobs.Move(new[] { src }, tmpRoot);
+        TestFolder.Until(() => job.Finished, "xdev move finished");
+        Assert.AreEqual(JobState.Done, job.State, job.Message);
+        Assert.IsFalse(File.Exists(src));
+        Assert.AreEqual("across-devices-ok", File.ReadAllText(Path.Combine(tmpRoot, "move-me.txt")));
+      } finally {
+        Linux.WritesEnabled = prevEnabled;
+        Linux.TestWriteRoot = prevWriteRoot;
+        try { Directory.Delete(tmpRoot, true); } catch { }
+      }
     }
   }
 }

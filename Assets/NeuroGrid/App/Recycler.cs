@@ -73,7 +73,11 @@ namespace NeuroGrid.App {
       row.Add(new Button(Icon.Pin, () => L.T("Hingehen", "Go there"), () => {
         if (back != null) _ = GoBack(back);
       }) { ShownIf = () => back != null });
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       board.Body.Add(new Label(() => L.T("Hier wird nichts endgültig gelöscht. Leeren kannst du den Papierkorb in Windows.", "Nothing is deleted for good here. You can empty the bin in Windows."), Ui.Small, Look.Quiet) { Lines = 2 });
+#else
+      board.Body.Add(new Label(() => L.T("Hier wird nichts endgültig gelöscht. Leeren kannst du den Papierkorb in deinem Dateimanager.", "Nothing is deleted for good here. You can empty the bin in your file manager."), Ui.Small, Look.Quiet) { Lines = 2 });
+#endif
     }
 
     string Status() {

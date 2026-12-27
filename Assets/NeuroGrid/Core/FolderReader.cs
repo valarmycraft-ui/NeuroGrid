@@ -113,6 +113,7 @@ namespace NeuroGrid.Core {
     bool currentLossy;
     Linux.Statx stx;
     bool hasStatx;
+    bool linkToFolder;
     byte dType;
 
     public int Error { get; private set; }
@@ -177,8 +178,15 @@ namespace NeuroGrid.Core {
         if (len == 2 && namePtr[0] == '.' && namePtr[1] == '.') continue;
 
         currentName = Linux.FromBytes(namePtr, len, out currentLossy);
+        linkToFolder = false;
         fixed (Linux.Statx* s = &stx) {
           hasStatx = Linux.statx(fd, namePtr, Linux.AT_SYMLINK_NOFOLLOW, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, s) == 0;
+          if (hasStatx && (stx.Mode & Linux.S_IFMT) == Linux.S_IFLNK) {
+            Linux.Statx targetStx;
+            if (Linux.statx(fd, namePtr, 0, Linux.STATX_TYPE, &targetStx) == 0) {
+              linkToFolder = (targetStx.Mode & Linux.S_IFMT) == Linux.S_IFDIR;
+            }
+          }
         }
         return true;
       }
@@ -186,8 +194,8 @@ namespace NeuroGrid.Core {
 
     public ReadOnlySpan<char> Name => currentName.AsSpan();
     public bool IsLink => hasStatx ? (stx.Mode & Linux.S_IFMT) == Linux.S_IFLNK : dType == Linux.DT_LNK;
-    public bool IsFolder => hasStatx ? (stx.Mode & Linux.S_IFMT) == Linux.S_IFDIR : dType == Linux.DT_DIR;
-    public bool IsSpecial => hasStatx && (stx.Mode & Linux.S_IFMT) != Linux.S_IFREG && (stx.Mode & Linux.S_IFMT) != Linux.S_IFDIR && (stx.Mode & Linux.S_IFMT) != Linux.S_IFLNK;
+    public bool IsFolder => hasStatx ? ((stx.Mode & Linux.S_IFMT) == Linux.S_IFDIR || linkToFolder) : dType == Linux.DT_DIR;
+    public bool IsSpecial => hasStatx && !linkToFolder && (stx.Mode & Linux.S_IFMT) != Linux.S_IFREG && (stx.Mode & Linux.S_IFMT) != Linux.S_IFDIR && (stx.Mode & Linux.S_IFMT) != Linux.S_IFLNK;
     public bool Hidden => Linux.IsHiddenName(currentName);
     public long Size => !hasStatx || IsFolder || IsLink || IsSpecial ? 0 : (long)stx.Size;
     public DateTime Modified => hasStatx ? Linux.ToDateTime(stx.Mtime) : default;

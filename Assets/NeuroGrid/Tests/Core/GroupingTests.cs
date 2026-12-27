@@ -59,7 +59,12 @@ namespace NeuroGrid.Tests {
 
     [Test] public void Tells_kinds_of_files_by_name() {
       Assert.AreEqual(FileKind.Picture, Kinds.Of("Bild.JPG"));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Assert.AreEqual(FileKind.Program, Kinds.Of("setup.exe. ."));
+#else
+      Assert.AreEqual(FileKind.Program, Kinds.Of("setup.exe"));
+      Assert.AreEqual(FileKind.Other, Kinds.Of("setup.exe. ."));
+#endif
       Assert.AreEqual(FileKind.Archive, Kinds.Of("a.b.zip"));
       Assert.AreEqual(FileKind.Other, Kinds.Of("LIESMICH"));
       Assert.AreEqual(FileKind.Other, Kinds.Of("zip"));

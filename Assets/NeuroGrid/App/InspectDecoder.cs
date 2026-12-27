@@ -303,6 +303,21 @@ namespace NeuroGrid.App {
       return null;
     }
 
+    static string JoinArgs(params string[] args) {
+      var sb = new System.Text.StringBuilder();
+      for (var i = 0; i < args.Length; i++) {
+        if (i > 0) sb.Append(' ');
+        sb.Append('\'').Append((args[i] ?? "").Replace("'", "'\\''")).Append('\'');
+      }
+      return sb.ToString();
+    }
+
+    static ProcessStartInfo ToolStartInfo(string exe, params string[] args) {
+      var info = new ProcessStartInfo { FileName = exe, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, Arguments = JoinArgs(args) };
+      CleanAppImageEnv(info);
+      return info;
+    }
+
     static void CleanAppImageEnv(ProcessStartInfo info) {
       var env = info.Environment;
       if (!env.ContainsKey("NEUROGRID_APPIMAGE_ENV") && !env.ContainsKey("APPIMAGE") && !env.ContainsKey("APPDIR")) return;
@@ -316,9 +331,7 @@ namespace NeuroGrid.App {
       var ffprobe = FindExe("ffprobe");
       if (ffprobe == null) return 0;
       try {
-        var info = new ProcessStartInfo { FileName = ffprobe, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_entries", "stream_side_data=rotation", "-of", "default=nw=1:nk=1", path }) info.ArgumentList.Add(a);
-        CleanAppImageEnv(info);
+        var info = ToolStartInfo(ffprobe, "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_entries", "stream_side_data=rotation", "-of", "default=nw=1:nk=1", path);
         using var p = Process.Start(info);
         if (p == null) return 0;
         var text = p.StandardOutput.ReadToEnd().Trim();
@@ -332,9 +345,7 @@ namespace NeuroGrid.App {
       var ffprobe = FindExe("ffprobe");
       if (ffprobe == null) return 0;
       try {
-        var info = new ProcessStartInfo { FileName = ffprobe, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path }) info.ArgumentList.Add(a);
-        CleanAppImageEnv(info);
+        var info = ToolStartInfo(ffprobe, "-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path);
         using var p = Process.Start(info);
         if (p == null) return 0;
         var text = p.StandardOutput.ReadToEnd().Trim();
@@ -364,14 +375,13 @@ namespace NeuroGrid.App {
           }
         }
 
-        var info = new ProcessStartInfo { FileName = ffmpeg, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "-nostdin", "-protocol_whitelist", "file,pipe", "-loglevel", "error" }) info.ArgumentList.Add(a);
+        var args = new System.Collections.Generic.List<string> { "-nostdin", "-protocol_whitelist", "file,pipe", "-loglevel", "error" };
         if (startSample > 0) {
-          info.ArgumentList.Add("-ss");
-          info.ArgumentList.Add(((double)startSample / Rate).ToString("0.###", CultureInfo.InvariantCulture));
+          args.Add("-ss");
+          args.Add(((double)startSample / Rate).ToString("0.###", CultureInfo.InvariantCulture));
         }
-        foreach (var a in new[] { "-i", path, "-vn", "-f", "s16le", "-ac", Channels.ToString(), "-ar", Rate.ToString(), "pipe:1" }) info.ArgumentList.Add(a);
-        CleanAppImageEnv(info);
+        args.AddRange(new[] { "-i", path, "-vn", "-f", "s16le", "-ac", Channels.ToString(), "-ar", Rate.ToString(), "pipe:1" });
+        var info = ToolStartInfo(ffmpeg, args.ToArray());
 
         var p = Process.Start(info);
         if (p == null) { Failed = true; return; }

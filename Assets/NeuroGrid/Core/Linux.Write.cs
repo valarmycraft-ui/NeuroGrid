@@ -81,6 +81,7 @@ namespace NeuroGrid.Core {
       if (HasRawBytes(path)) throw new Fail(Trouble.Invalid, () => L.T("Dieser Name enthält ungültige Bytes und darf nicht geändert werden", "This name contains invalid bytes and cannot be changed"));
       if (WritesEnabled) return;
       if (!string.IsNullOrEmpty(TestWriteRoot) && IsSameOrInside(path, TestWriteRoot)) return;
+      if (!string.IsNullOrEmpty(LinuxTrash.TestHomeTrash) && IsSameOrInside(path, LinuxTrash.TestHomeTrash)) return;
       throw new Fail(Trouble.Denied, () => L.T("Schreibzugriffe sind in dieser Portierungsstufe noch gesperrt", "Write operations are still locked in this porting stage"));
     }
 

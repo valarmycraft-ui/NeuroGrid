@@ -173,7 +173,9 @@ namespace NeuroGrid.Core {
       var filesDir = Paths.Join(trashDir, "files");
       var infoDir = Paths.Join(trashDir, "info");
       var originalName = Paths.Name(path);
-      var deletedAt = DateTime.Now;
+      var rawNow = DateTime.Now;
+      // Truncate to whole seconds so the stored RecycledItem.Deleted matches the .trashinfo DeletionDate format exactly.
+      var deletedAt = new DateTime(rawNow.Ticks - rawNow.Ticks % TimeSpan.TicksPerSecond, rawNow.Kind);
       var encodedPath = EncodeTrashPath(relBase != null ? RelativeTo(path, relBase) : path);
       var content = Encoding.ASCII.GetBytes($"[Trash Info]\nPath={encodedPath}\nDeletionDate={deletedAt:yyyy-MM-ddTHH:mm:ss}\n");
 
@@ -342,7 +344,7 @@ namespace NeuroGrid.Core {
       DateTime deleted = default;
       var inSection = false;
       foreach (var raw in content.Split('\n')) {
-        var line = raw.TrimEnd('\r');
+        var line = raw.TrimEnd('\r').TrimStart('\uFEFF');
         if (line == "[Trash Info]") { inSection = true; continue; }
         if (!inSection) continue;
         if (line.StartsWith("Path=", StringComparison.Ordinal)) path = DecodeTrashPath(line.Substring(5));

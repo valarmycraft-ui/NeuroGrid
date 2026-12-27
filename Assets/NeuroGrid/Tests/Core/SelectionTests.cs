@@ -12,6 +12,7 @@ namespace NeuroGrid.Tests {
     private Selection selection;
     private int changes;
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     [SetUp] public void Start() {
       selection = new Selection { Here = "C:\\a" };
       changes = 0;
@@ -82,5 +83,76 @@ namespace NeuroGrid.Tests {
       selection.Gone(new[] { "C:\\a\\sub" });
       Assert.AreEqual((1, 1), (selection.Total, selection.Count));
     }
+#else
+    [SetUp] public void Start() {
+      selection = new Selection { Here = "/a" };
+      changes = 0;
+      selection.Changed += () => changes++;
+    }
+
+    [Test] public void Keeps_marks_per_folder() {
+      selection.AddRange(new[] { File("/a/1", 5), Folder("/a/sub"), File("/a/2", -1) });
+      Assert.AreEqual((3, 1, 2, 5L, 1), (selection.Count, selection.Folders, selection.Files, selection.Bytes, changes));
+      selection.Here = "/b";
+      Assert.AreEqual((0, 3, 2), (selection.Count, selection.Total, changes));
+      selection.Clear();
+      Assert.AreEqual(2, changes, "nothing to clear here");
+      selection.Here = "/a";
+      Assert.AreEqual(3, selection.Count);
+      Assert.IsTrue(selection.Has("/a/sub"));
+      Assert.IsFalse(selection.Has("/A/sub"), "Linux is case-sensitive");
+      selection.Clear();
+      Assert.AreEqual((0, 0), (selection.Count, selection.Total));
+    }
+
+    [Test] public void Toggles_and_leaves_hosts_alone() {
+      Assert.IsTrue(selection.Toggle(File("/a/Ä")));
+      Assert.IsTrue(selection.Toggle(File("/a/ä")));
+      Assert.AreEqual(2, selection.Total);
+      Assert.IsFalse(selection.Toggle(File("/a/Ä")) || selection.Toggle(File("/a/ä")));
+      Assert.IsFalse(selection.Toggle(Folder("/")));
+      Assert.AreEqual(0, selection.Total);
+      Assert.IsFalse(selection.Has(null) || selection.Has(""));
+      selection.Here = null;
+      Assert.AreEqual(0, selection.Items.Count);
+    }
+
+    [Test] public void Forgets_what_is_gone_from_a_folder() {
+      selection.AddRange(new[] { File("/a/1", 5), File("/a/2"), File("/a/3") });
+      var listing = new Listing { Path = "/a", Files = new[] { File("/a/1", 7), File("/a/2") }, Folders = new[] { Folder("/a/3") } };
+      Assert.IsTrue(selection.Prune(listing));
+      Assert.AreEqual("/a/1 /a/2", Shown(selection.Items));
+      Assert.AreEqual(8, selection.Bytes, "sizes are taken over");
+      Assert.IsFalse(selection.Prune(listing));
+      Assert.IsFalse(selection.Prune(new Listing { Path = "/b" }));
+      Assert.IsTrue(selection.Prune(new Listing { Path = "/a" }));
+      Assert.AreEqual(0, selection.Total);
+    }
+
+    [Test] public void Follows_renamed_and_moved_things() {
+      selection.AddRange(new[] { Folder("/a/sub"), File("/a/sub/x"), File("/a/subway"), File("/a/sub/tief/y") });
+      changes = 0;
+      selection.Moved("/a/sub", "/a/Neu");
+      Assert.AreEqual("/a/Neu /a/subway", Shown(selection.Items));
+      Assert.AreEqual("/a/Neu/x", Shown(selection.Of("/a/Neu")));
+      Assert.AreEqual("/a/Neu/tief/y", Shown(selection.Of("/a/Neu/tief")));
+      Assert.AreEqual(1, changes);
+      selection.Moved("/a/Neu", "/b/Neu");
+      Assert.AreEqual("/b/Neu", Shown(selection.Of("/b")));
+      Assert.AreEqual("y", selection.Of("/b/Neu/tief").Single().Name);
+      selection.Moved("/b", "/c");
+      Assert.AreEqual(3, changes);
+      selection.ClearAll();
+      selection.Add(File("/a/1", 10));
+      selection.Moved(new[] { ("/a/1", "/a/2"), ("/a/2", "/a/1") });
+      Assert.AreEqual("/a/2", Shown(selection.Items));
+    }
+
+    [Test] public void Forgets_what_was_deleted_with_everything_in_it() {
+      selection.AddRange(new[] { Folder("/a/sub"), File("/a/sub/x"), File("/a/subway") });
+      selection.Gone(new[] { "/a/sub" });
+      Assert.AreEqual((1, 1), (selection.Total, selection.Count));
+    }
+#endif
   }
 }

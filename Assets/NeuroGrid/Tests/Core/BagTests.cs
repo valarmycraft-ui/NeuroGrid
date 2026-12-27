@@ -19,6 +19,7 @@ namespace NeuroGrid.Tests {
     }
 
     [Test] public void Mixes_intents_and_changes_them() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Assert.IsEmpty(bag.Put(new[] { File("C:\\1", 5), File("C:\\2", -1), Folder("C:\\f") }, Intent.Copy));
       var before = bag.Items;
       bag.Put(new[] { File("c:\\1", 5), File("D:\\3", 2) }, Intent.Move);
@@ -29,9 +30,22 @@ namespace NeuroGrid.Tests {
       Assert.AreEqual(Intent.Move, bag.Find("C:\\1").Intent);
       Assert.IsNull(bag.Find("C:\\9"));
       Assert.IsNull(bag.Find(null));
+#else
+      Assert.IsEmpty(bag.Put(new[] { File("/a/1", 5), File("/a/2", -1), Folder("/a/f") }, Intent.Copy));
+      var before = bag.Items;
+      bag.Put(new[] { File("/a/1", 5), File("/b/3", 2) }, Intent.Move);
+      Assert.AreEqual("→/a/1 /a/2 /a/f →/b/3", Shown(bag));
+      Assert.AreEqual((4, 7L, 2, 2), (bag.Count, bag.Bytes, bag.Unmeasured, changes));
+      Assert.AreEqual(3, before.Count, "whoever looks through the old list is not disturbed");
+      Assert.AreEqual(2, bag.With(Intent.Move).Count);
+      Assert.AreEqual(Intent.Move, bag.Find("/a/1").Intent);
+      Assert.IsNull(bag.Find("/a/9"));
+      Assert.IsNull(bag.Find(null));
+#endif
     }
 
     [Test] public void A_folder_brings_along_what_is_in_it() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       bag.Put(new[] { File("C:\\f\\1"), File("C:\\f\\tief\\2"), File("C:\\fx") }, Intent.Move);
       Assert.IsEmpty(bag.Put(new[] { Folder("C:\\f") }, Intent.Copy));
       Assert.AreEqual("→C:\\fx C:\\f", Shown(bag));
@@ -46,14 +60,34 @@ namespace NeuroGrid.Tests {
       link.IsLink = true;
       bag.Put(new[] { link, File("C:\\link\\1") }, Intent.Copy);
       Assert.AreEqual(2, bag.Count);
+#else
+      bag.Put(new[] { File("/f/1"), File("/f/tief/2"), File("/fx") }, Intent.Move);
+      Assert.IsEmpty(bag.Put(new[] { Folder("/f") }, Intent.Copy));
+      Assert.AreEqual("→/fx /f", Shown(bag));
+      Assert.AreEqual("/f/1", bag.Put(new[] { File("/f/1") }, Intent.Move).Single().Path);
+      Assert.AreEqual("→/fx /f", Shown(bag));
+      bag.Clear();
+      Assert.AreEqual("/f/1", bag.Put(new[] { File("/f/1"), Folder("/f") }, Intent.Copy).Single().Path);
+      Assert.AreEqual("/f", Shown(bag));
+      bag.Clear();
+      var link = Folder("/link");
+      link.IsLink = true;
+      bag.Put(new[] { link, File("/link/1") }, Intent.Copy);
+      Assert.AreEqual(2, bag.Count);
+#endif
     }
 
     [Test] public void Does_not_take_hosts() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Assert.AreEqual(2, bag.Put(new[] { Folder("C:\\"), Folder("\\\\server\\share") }, Intent.Copy).Count);
+#else
+      Assert.AreEqual(1, bag.Put(new[] { Folder("/") }, Intent.Copy).Count);
+#endif
       Assert.AreEqual((0, 0), (bag.Count, changes));
     }
 
     [Test] public void Removes_and_follows() {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       bag.Put(new[] { File("C:\\1"), File("C:\\f\\2"), File("C:\\f\\3") }, Intent.Move);
       var added = bag.Items[1].Added;
       bag.Moved("C:\\F", "D:\\g");
@@ -70,6 +104,24 @@ namespace NeuroGrid.Tests {
       bag.Clear();
       bag.Clear();
       Assert.AreEqual((0, 5), (bag.Count, changes));
+#else
+      bag.Put(new[] { File("/a/1"), File("/a/f/2"), File("/a/f/3") }, Intent.Move);
+      var added = bag.Items[1].Added;
+      bag.Moved("/a/f", "/b/g");
+      Assert.AreEqual("→/a/1 →/b/g/2 →/b/g/3", Shown(bag));
+      Assert.AreEqual(added, bag.Items[1].Added);
+      Assert.IsNotNull(bag.Find("/b/g/2"));
+      Assert.IsNull(bag.Find("/a/f/2"));
+      bag.Moved("/a/nichts", "/a/da");
+      bag.Remove("/a/nichts");
+      Assert.AreEqual(2, changes);
+      bag.Remove("/b/g/3");
+      bag.Gone(new[] { "/b/g" });
+      Assert.AreEqual("→/a/1", Shown(bag));
+      bag.Clear();
+      bag.Clear();
+      Assert.AreEqual((0, 5), (bag.Count, changes));
+#endif
     }
 
     [Test] public void Copes_with_very_many_things() {

@@ -450,7 +450,7 @@ namespace NeuroGrid.Tests {
         var infoPath = Path.Combine(infoDir, id + ".trashinfo");
         Linux.Move(path, dataPath);
         var encoded = LinuxTrash.EncodeTrashPath(path);
-        File.WriteAllText(infoPath, $"[Trash Info]\nPath={encoded}\nDeletionDate={DateTime.Now:yyyy-MM-ddTHH:mm:ss}\n", Encoding.UTF8);
+        File.WriteAllText(infoPath, $"[Trash Info]\nPath={encoded}\nDeletionDate={DateTime.Now:yyyy-MM-ddTHH:mm:ss}\n", new UTF8Encoding(false));
         done(path, LinuxTrash.Read(infoPath), null);
       }
     }

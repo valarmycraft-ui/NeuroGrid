@@ -422,6 +422,21 @@ namespace NeuroGrid.App {
       return null;
     }
 
+    static string JoinArgs(params string[] args) {
+      var sb = new System.Text.StringBuilder();
+      for (var i = 0; i < args.Length; i++) {
+        if (i > 0) sb.Append(' ');
+        sb.Append('\'').Append((args[i] ?? "").Replace("'", "'\\''")).Append('\'');
+      }
+      return sb.ToString();
+    }
+
+    static ProcessStartInfo ToolStartInfo(string exe, params string[] args) {
+      var info = new ProcessStartInfo { FileName = exe, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, Arguments = JoinArgs(args) };
+      CleanAppImageEnv(info);
+      return info;
+    }
+
     static void CleanAppImageEnv(ProcessStartInfo info) {
       var env = info.Environment;
       if (!env.ContainsKey("NEUROGRID_APPIMAGE_ENV") && !env.ContainsKey("APPIMAGE") && !env.ContainsKey("APPDIR")) return;
@@ -443,9 +458,7 @@ namespace NeuroGrid.App {
       double dur = 0, rate = 24;
       await Task.Run(() => {
         try {
-          var info = new ProcessStartInfo { FileName = ffprobe, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-          foreach (var a in new[] { "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-print_format", "json", "-show_format", "-show_streams", file }) info.ArgumentList.Add(a);
-          CleanAppImageEnv(info);
+          var info = ToolStartInfo(ffprobe, "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-print_format", "json", "-show_format", "-show_streams", file);
           using var p = Process.Start(info);
           if (p == null) return;
           var jsonText = p.StandardOutput.ReadToEnd();
@@ -482,13 +495,10 @@ namespace NeuroGrid.App {
       frameTex = new Texture2D(frameW, frameH, TextureFormat.RGBA32, false) { name = "Film", filterMode = FilterMode.Bilinear };
 
       var frameBytes = frameW * frameH * 4;
-      var vInfo = new ProcessStartInfo { FileName = ffmpeg, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-      foreach (var a in new[] {
+      var vInfo = ToolStartInfo(ffmpeg,
         "-nostdin", "-protocol_whitelist", "file,pipe", "-loglevel", "error",
         "-i", file, "-an", "-vf", $"scale={frameW}:{frameH},vflip",
-        "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"
-      }) vInfo.ArgumentList.Add(a);
-      CleanAppImageEnv(vInfo);
+        "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
 
       try {
         var proc = Process.Start(vInfo);

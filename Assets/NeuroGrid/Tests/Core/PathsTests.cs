@@ -8,6 +8,7 @@ using NUnit.Framework;
 
 namespace NeuroGrid.Tests {
   public class PathsTests {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     [TestCase("C:/a/../b/", @"C:\b")]
     [TestCase("c:/", @"C:\")]
     [TestCase(@"C:\..\..\x", @"C:\x")]
@@ -45,6 +46,41 @@ namespace NeuroGrid.Tests {
     [TestCase(@"\\s\tt\a", @"\\s\t", false)]
     [TestCase(@"D:\a", @"C:\", false)]
     public void KnowsWhatIsInside(string path, string folder, bool inside) => Assert.AreEqual(inside, Paths.IsInside(path, folder));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    [TestCase("/a/../b/", "/b")]
+    [TestCase("/", "/")]
+    [TestCase("/../../x", "/x")]
+    [TestCase("/a//b/./c", "/a/b/c")]
+    [TestCase("/a./b ", "/a./b ")]
+    [TestCase("/a\\b:c", "/a\\b:c")]
+    [TestCase("/a/b\nc", "/a/b\nc")]
+    public void MakesPathsNormal(string path, string normal) => Assert.AreEqual(normal, Paths.Normalize(path));
+
+    [Test]
+    public void RefusesRelativeAndNulPaths() {
+      foreach (var bad in new[] { null, "", "x", "../x", "C:\\x", "/a\0b", "https://example.com" }) {
+        Assert.AreEqual(Trouble.Invalid, Assert.Throws<FileTrouble>(() => Paths.Normalize(bad), bad).Kind);
+      }
+    }
+
+    [Test]
+    public void TakesPathsApart() {
+      Assert.AreEqual(new[] { "/a", "/", null }, new[] { "/a/b", "/a", "/" }.Select(Paths.Parent).ToArray());
+      Assert.AreEqual(new[] { "b.txt", "/", "a" }, new[] { "/a/b.txt", "/", "/a" }.Select(Paths.Name).ToArray());
+      Assert.AreEqual(new[] { "/", "/" }, new[] { "/a/b", "/" }.Select(Paths.RootOf).ToArray());
+      Assert.AreEqual(new[] { true, false }, new[] { "/", "/a" }.Select(Paths.IsRoot).ToArray());
+      Assert.AreEqual(new[] { "/a", "/a/b" }, new[] { Paths.Join("/", "a"), Paths.Join("/a", "b") });
+      Assert.AreEqual(new[] { "/", "/a" }, new[] { "/", "/a" }.Select(Paths.Raw).ToArray());
+    }
+
+    [TestCase("/a/b", "/a", true)]
+    [TestCase("/a/b", "/A", false)]
+    [TestCase("/a", "/", true)]
+    [TestCase("/ab", "/a", false)]
+    [TestCase("/a", "/a", false)]
+    [TestCase("/", "/", false)]
+    public void KnowsWhatIsInside(string path, string folder, bool inside) => Assert.AreEqual(inside, Paths.IsInside(path, folder));
+#endif
 
     [Test]
     public void SortsLikeTheExplorer() {
@@ -67,6 +103,7 @@ namespace NeuroGrid.Tests {
       Assert.Less(clock.ElapsedMilliseconds, 5000);
     }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern int CompareStringOrdinal(string a, int aLength, string b, int bLength, bool ignoreCase);
 
     [Test]
@@ -91,6 +128,25 @@ namespace NeuroGrid.Tests {
       Assert.AreEqual("a (3).txt", Names.Numbered("a.txt", 3, false));
       Assert.AreEqual("a.txt", Names.Numbered("a.txt", 1, false));
     }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    [Test]
+    public void TellsNamesApartCaseSensitively() {
+      Assert.IsFalse(Paths.Same("/a/Bild.jpg", "/a/bild.jpg"));
+      Assert.IsFalse(Paths.Same("/a/Ä", "/a/ä"));
+      Assert.IsTrue(Paths.Same("/a/Bild.jpg", "/a/Bild.jpg"));
+    }
+
+    [Test]
+    public void KnowsWhichNamesLinuxAccepts() {
+      foreach (var good in new[] { "a", "ä b.txt", ".gitignore", "a.", "a ", "a:b", "a\\b", "a\nb", "con", "NUL.txt", "x?", new string('a', 255) }) Assert.AreEqual("", Names.Problem(good), good);
+      foreach (var bad in new[] { null, "", ".", "..", "a/b", "a\0b", new string('a', 256), new string('ä', 128) }) Assert.AreNotEqual("", Names.Problem(bad), bad);
+      Assert.AreEqual(("a.tar", ".gz"), Names.Split("a.tar.gz", false));
+      Assert.AreEqual((".gitignore", ""), Names.Split(".gitignore", false));
+      Assert.AreEqual("v1.2 (2)", Names.Numbered("v1.2", 2, true));
+      Assert.AreEqual("a (3).txt", Names.Numbered("a.txt", 3, false));
+      Assert.AreEqual("a.txt", Names.Numbered("a.txt", 1, false));
+    }
+#endif
 
     [TestCase("rechnung", "Alte Rechnung.pdf", true)]
     [TestCase("märz rech", "Rechnung MÄRZ.pdf", true)]

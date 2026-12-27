@@ -17,6 +17,7 @@ namespace NeuroGrid.Tests {
     readonly string prevNeuroGridData;
     readonly string prevOpen;
     readonly string prevHomeTrash;
+    readonly string sandboxDir;
 #endif
 
     public TestFolder(string name) {
@@ -32,9 +33,10 @@ namespace NeuroGrid.Tests {
       var cacheBase = System.IO.Path.Combine(home, ".cache");
       Directory.CreateDirectory(cacheBase);
       Path = System.IO.Path.Combine(cacheBase, "neurogrid-test-" + name + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+      sandboxDir = Path + ".xdg";
       Directory.CreateDirectory(Path);
-      var sandboxData = System.IO.Path.Combine(Path, ".xdg-data");
-      var sandboxCfg = System.IO.Path.Combine(Path, ".xdg-config");
+      var sandboxData = System.IO.Path.Combine(sandboxDir, "data");
+      var sandboxCfg = System.IO.Path.Combine(sandboxDir, "config");
       var sandboxTrash = System.IO.Path.Combine(sandboxData, "Trash");
       Directory.CreateDirectory(sandboxData);
       Directory.CreateDirectory(sandboxCfg);
@@ -52,7 +54,7 @@ namespace NeuroGrid.Tests {
       Environment.SetEnvironmentVariable("XDG_DATA_HOME", sandboxData);
       Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", sandboxCfg);
       Environment.SetEnvironmentVariable("NEUROGRID_DATA", System.IO.Path.Combine(sandboxCfg, "NeuroGrid"));
-      Environment.SetEnvironmentVariable("NEUROGRID_OPEN", System.IO.Path.Combine(Path, ".opened.log"));
+      Environment.SetEnvironmentVariable("NEUROGRID_OPEN", System.IO.Path.Combine(sandboxDir, "opened.log"));
 #endif
     }
 
@@ -87,7 +89,7 @@ namespace NeuroGrid.Tests {
       return path;
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
       var path = Paths.Join(Path, name);
-      System.IO.File.WriteAllText(path, text, System.Text.Encoding.UTF8);
+      System.IO.File.WriteAllText(path, text, new System.Text.UTF8Encoding(false));
       return path;
 #endif
     }
@@ -136,6 +138,7 @@ namespace NeuroGrid.Tests {
     public void Dispose() {
       Remove(Path);
 #if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      if (!string.IsNullOrEmpty(sandboxDir)) Remove(sandboxDir);
       Linux.TestWriteRoot = prevWriteRoot;
       LinuxTrash.TestHomeTrash = prevHomeTrash;
       Environment.SetEnvironmentVariable("XDG_DATA_HOME", prevDataHome);

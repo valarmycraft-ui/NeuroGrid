@@ -65,7 +65,7 @@ namespace NeuroGrid.Tests {
       Put(At("q", "ä 日本.txt"), new string('x', 100_000));
       Put(At("q", "nichts"), "");
       at.Folder("andere", "q");
-      Put(At("andere", "q", "zwei.txt"));
+      Put(At("andere", "q", "zwei.txt"), "zwei.txt");
       at.Junction(At("q", "verweis"), At("andere"));
       var time = new DateTime(2010, 5, 6, 7, 8, 10, DateTimeKind.Utc);
       File.SetLastWriteTimeUtc(At("q", "ä 日本.txt"), time);
@@ -211,12 +211,25 @@ namespace NeuroGrid.Tests {
     [Test] public void Says_what_could_not_be_packed() {
       Put("a.txt");
       Put("zu.txt");
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       using var held = new FileStream(At("zu.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
       var job = Bad(Make().Zip(new[] { At("a.txt"), At("zu.txt"), At("fehlt") }, Target, "x.ZIP"), JobState.Partly);
       Assert.AreEqual((2, "a.txt"), (job.Problems.Count, Archives.Read(At("ziel", "x.ZIP")).Result.Entries.Single().Path));
       Bad(Make().Zip(new[] { At("zu.txt") }, Target, "y"));
       Assert.AreEqual("x.ZIP", List("ziel"));
       Assert.Throws<FileTrouble>(() => Make().Zip(One(At("a.txt")), Target, "a/b"));
+#else
+      Linux.SetMode(At("zu.txt"), 0);
+      try {
+        var job = Bad(Make().Zip(new[] { At("a.txt"), At("zu.txt"), At("fehlt") }, Target, "x.ZIP"), JobState.Partly);
+        Assert.AreEqual((2, "a.txt"), (job.Problems.Count, Archives.Read(At("ziel", "x.ZIP")).Result.Entries.Single().Path));
+        Bad(Make().Zip(new[] { At("zu.txt") }, Target, "y"));
+        Assert.AreEqual("x.ZIP", List("ziel"));
+        Assert.Throws<FileTrouble>(() => Make().Zip(One(At("a.txt")), Target, "a/b"));
+      } finally {
+        Linux.SetMode(At("zu.txt"), 0x1A4);
+      }
+#endif
     }
   }
 }

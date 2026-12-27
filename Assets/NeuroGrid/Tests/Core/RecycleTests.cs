@@ -249,7 +249,7 @@ namespace NeuroGrid.Tests {
     [Test]
     public void Deletes_into_freedesktop_trash_and_restores() {
       var file = at.File("trash-me.txt", "keep-content");
-      var jobs = Make(new JobTools { Bin = LinuxTrash.Real });
+      using var jobs = new Jobs(new JobTools { Home = At(".notes"), Bin = LinuxTrash.Real });
       var job = Good(jobs.Trash(One(file)));
       Assert.IsFalse(File.Exists(file));
       StringAssert.Contains("Papierkorb", job.Message);

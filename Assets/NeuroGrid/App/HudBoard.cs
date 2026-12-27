@@ -234,7 +234,11 @@ namespace NeuroGrid.App {
 
   /// <summary>On a screen: the most important things of the HUD as a narrow bar at the lower edge.</summary>
   sealed class HudBar : IDisposable {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     public const float Width = 1.16f;
+#else
+    public const float Width = 1.24f;
+#endif
     public readonly Board Board = new Board((string)null, Width, 0, false) { Level = 11, Movable = false };
     readonly Commands commands;
     readonly HudPath path;
@@ -267,7 +271,11 @@ namespace NeuroGrid.App {
 
     static Button Chip(Stack into, Icon icon, Func<string> words, Action click) {
       var chip = into.Button(icon, words, click);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       (chip.Height, chip.Size, chip.Width) = (0.046f, Ui.Small, 0.17f);
+#else
+      (chip.Height, chip.Size, chip.Width) = (0.046f, Ui.Small, 0.21f);
+#endif
       return chip;
     }
 

@@ -19,9 +19,26 @@ namespace NeuroGrid.Core {
         RedirectStandardOutput = true,
         RedirectStandardError = true,
       };
-      foreach (var arg in args) info.ArgumentList.Add(arg);
+      // Mono on Linux re-parses ProcessStartInfo.Arguments via POSIX shell-like rules and mangles quotes/backslashes
+      // when using ArgumentList. Single-quoting every argument preserves spaces, quotes, backslashes, $, newlines verbatim.
+      info.Arguments = JoinArgs(args);
       CleanEnvironment(info);
       return info;
+    }
+
+    public static string QuoteArg(string arg) {
+      if (arg == null) return "''";
+      return "'" + arg.Replace("'", "'\\''") + "'";
+    }
+
+    public static string JoinArgs(params string[] args) {
+      if (args == null || args.Length == 0) return "";
+      var sb = new StringBuilder();
+      for (var i = 0; i < args.Length; i++) {
+        if (i > 0) sb.Append(' ');
+        sb.Append(QuoteArg(args[i]));
+      }
+      return sb.ToString();
     }
 
     public static void CleanEnvironment(ProcessStartInfo info) {
@@ -198,13 +215,12 @@ namespace NeuroGrid.Core {
         }
         if (!HasTool("ffmpeg") || !HasTool("ffprobe")) return null;
 
-        // First probe exact output dimensions via a PNG/BMP or scale expression.
-        var filter = $"scale='min({maxPixels},iw)':'min({maxPixels},ih)':force_original_aspect_ratio=decrease";
-        var (code, pngBytes, _) = RunTool("ffmpeg", new[] {
-          "-nostdin", "-protocol_whitelist", "file,pipe", "-loglevel", "error",
-          "-i", source, "-frames:v", "1", "-vf", filter,
-          "-f", "image2pipe", "-vcodec", "bmp", "pipe:1"
-        }, 12000, stop);
+        // Probe original dimensions first so -vf scale=W:H needs no quotes or commas (Mono's ArgumentList strips quotes/backslashes on Linux).
+        var filter = ComputeScaleFilter(source, maxPixels, stop);
+        var args = filter != null
+          ? new[] { "-nostdin", "-protocol_whitelist", "file,pipe", "-loglevel", "error", "-i", source, "-frames:v", "1", "-vf", filter, "-f", "image2pipe", "-vcodec", "bmp", "pipe:1" }
+          : new[] { "-nostdin", "-protocol_whitelist", "file,pipe", "-loglevel", "error", "-i", source, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "bmp", "pipe:1" };
+        var (code, pngBytes, _) = RunTool("ffmpeg", args, 12000, stop);
         if (code != 0 || pngBytes == null || pngBytes.Length < 54) return null;
         return DecodeBmpToRgba(pngBytes, out width, out height);
       } finally {
@@ -212,6 +228,25 @@ namespace NeuroGrid.Core {
           try { File.Delete(tempPng); } catch { }
         }
       }
+    }
+
+    static string ComputeScaleFilter(string source, int maxPixels, CancellationToken stop) {
+      var (pCode, pOut, _) = RunTool("ffprobe", new[] {
+        "-v", "error", "-protocol_whitelist", "file,pipe",
+        "-select_streams", "v:0", "-show_entries", "stream=width,height",
+        "-of", "csv=p=0:s=x", source
+      }, 5000, stop);
+      if (pCode != 0 || pOut == null || pOut.Length == 0) return null;
+      var text = Encoding.ASCII.GetString(pOut).Trim();
+      var sep = text.IndexOf('x');
+      if (sep <= 0) return null;
+      if (!int.TryParse(text.Substring(0, sep).Trim(), out var iw) || !int.TryParse(text.Substring(sep + 1).Split('\n')[0].Trim(), out var ih)) return null;
+      if (iw <= 0 || ih <= 0) return null;
+      if (iw <= maxPixels && ih <= maxPixels) return null;
+      var scale = Math.Min((double)maxPixels / iw, (double)maxPixels / ih);
+      var tw = Math.Max(1, (int)Math.Round(iw * scale));
+      var th = Math.Max(1, (int)Math.Round(ih * scale));
+      return $"scale={tw}:{th}";
     }
 
     static byte[] DecodeBmpToRgba(byte[] bmp, out int width, out int height) {

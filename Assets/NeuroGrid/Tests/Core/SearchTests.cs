@@ -15,11 +15,15 @@ namespace NeuroGrid.Tests {
       at = new TestFolder("such");
       at.Folder("Alt", "Tief", "Tiefer");
       at.File("Rechnung.pdf", "1");
-      at.File(@"Alt\Tief\Tiefer\alte RECHNUNG März.PDF", "12345");
-      at.File(@"Alt\notiz.txt", "123");
+      File.WriteAllText(at.At("Alt", "Tief", "Tiefer", "alte RECHNUNG März.PDF"), "12345");
+      File.WriteAllText(at.At("Alt", "notiz.txt"), "123");
       at.Folder("geheim", "innen");
-      at.File(@"geheim\innen\Rechnung.txt");
+      File.WriteAllText(at.At("geheim", "innen", "Rechnung.txt"), "");
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       File.SetAttributes(at.At("geheim"), FileAttributes.Hidden | FileAttributes.Directory);
+#else
+      Directory.Move(at.At("geheim"), at.At(".geheim"));
+#endif
       at.Junction(at.At("Alt", "Rechnungen im Kreis"), at.Path);
       File.SetLastWriteTimeUtc(at.At("Alt", "notiz.txt"), new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc));
     }
@@ -73,7 +77,7 @@ namespace NeuroGrid.Tests {
 
     [Test]
     public void SeveralRootsFindNothingTwiceAndTellWhatCouldNotBeRead() {
-      var search = Finish(new SearchQuery { Text = "rechnung", Folders = false, Roots = new[] { at.At("Alt"), at.Path + "\\", at.At("Alt", "Tief"), at.At("fehlt nicht") } });
+      var search = Finish(new SearchQuery { Text = "rechnung", Folders = false, Roots = new[] { at.At("Alt"), at.Path + Paths.SepText, at.At("Alt", "Tief"), at.At("fehlt nicht") } });
       Assert.AreEqual((2, 0), (search.Count, search.Unread));
       search = Finish(new SearchQuery { Text = "rechnung", Folders = false, Roots = new[] { at.At("Alt", "Tief"), at.At("..", "neurogrid-fehlt") } });
       Assert.AreEqual((1, 1), (search.Count, search.Unread));
@@ -96,7 +100,7 @@ namespace NeuroGrid.Tests {
 
     [Test]
     public void EndsAtTheLimitAndWhenCancelled() {
-      for (var i = 0; i < 300; i++) at.File($@"Alt\Tief\massenhaft {i}");
+      for (var i = 0; i < 300; i++) File.WriteAllText(at.At("Alt", "Tief", $"massenhaft {i}"), "");
       try {
         var search = Finish(new SearchQuery { Text = "massenhaft", Limit = 50 });
         Assert.AreEqual((50, true, false), (search.Count, search.Limited, search.Cancelled));
