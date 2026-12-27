@@ -96,7 +96,7 @@ namespace NeuroGrid.App {
       playButton = (Button)play.Parts[0];
       play.Add(new Button(Icon.Stop, (Func<string>)null, player.Stop) { Width = 0.06f, Name = () => L.T("Stopp", "Stop"), EnabledIf = () => player.State != PlayerState.Off });
       play.Add(new Slider(() => L.T("Position", "Position"), 0, 1, 0, () => player.Share, value => player.Share = value, _ => player.Clock) { Share = 3, EnabledIf = () => player.CanSeek });
-      play.Add(new Slider(() => L.T("Ton", "Volume"), 0, 1, 0.05f, () => player.Volume, value => player.Volume = value, value => $"{Mathf.RoundToInt(value * 100)} %") { Share = 1.3f });
+      play.Add(new Slider(() => L.T("Ton", "Volume"), 0, 1, 0.05f, () => player.Volume, value => player.Volume = value, value => $"{Mathf.RoundToInt(value * 100)} %") { Share = 1.3f, EnabledIf = () => player.HasSound });
 
       board.Body.Add(new Label(() => summary, Ui.Small, Look.Quiet, Side.Middle));
       var row = board.Body.Row();
