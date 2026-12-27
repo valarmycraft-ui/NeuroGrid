@@ -1,0 +1,866 @@
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+namespace NeuroGrid.Core {
+  /// <summary>Tells a file or folder from another one that has taken its place, also after it got another name.</summary>
+  readonly struct FileId : IEquatable<FileId> {
+    public readonly ulong Volume, Low, High;
+    public FileId(ulong volume, ulong low, ulong high) => (Volume, Low, High) = (volume, low, high);
+    /// <summary>Some filesystems (FAT, exFAT, FUSE) can reuse or change inodes freely.</summary>
+    public bool Known => (Low | High) != 0 && (Low & High) != ulong.MaxValue;
+    public bool Fits(FileId now) => !Known || Equals(now);
+    public bool Equals(FileId other) => Volume == other.Volume && Low == other.Low && High == other.High;
+    public override bool Equals(object other) => other is FileId id && Equals(id);
+    public override int GetHashCode() => HashCode.Combine(Volume, Low, High);
+  }
+
+  /// <summary>What Linux says about a file or folder itself (via statx). Links are not followed.</summary>
+  struct FileFacts {
+    public uint Attributes, Tag;
+    public ushort Mode;
+    public uint Uid, Gid;
+    public long Size, Created, Accessed, Modified;
+    /// <summary>ctime in Unix nanoseconds (0 if unavailable). Changes whenever name, mode, owner, xattrs or times change.</summary>
+    public long Changed;
+    public ulong Dev, Ino;
+    public FileId Id;
+    public bool IsLink => (Mode & Linux.S_IFMT) == Linux.S_IFLNK;
+    public bool IsFolder => (Mode & Linux.S_IFMT) == Linux.S_IFDIR;
+    public bool IsRegular => (Mode & Linux.S_IFMT) == Linux.S_IFREG;
+    public bool IsSpecial => !IsLink && !IsFolder && !IsRegular;
+    public bool OnlineOnly => false;
+    /// <summary>Whether a file still has the content it had before, as far as one can tell without reading it.</summary>
+    public bool IsFile(long size, long modified) => !IsLink && !IsFolder && IsRegular && Size == size && Modified == modified;
+  }
+
+  /// <summary>Where a symbolic link leads to.</summary>
+  sealed class LinkGoal {
+    public uint Tag;
+    public string Written;
+    public bool Relative;
+    public bool IsVolume => false;
+    public bool Same(LinkGoal other) => other != null && Written != null && other.Written == Written;
+  }
+
+  /// <summary>
+  /// Linux writing, copying, deleting and link primitives via libc.so.6.
+  /// Never overwrites existing targets, never follows symlinks when modifying/deleting, and blocks writes until Stage 4 passes.
+  /// </summary>
+  static unsafe partial class Linux {
+    public const int NotSameDevice = EXDEV, FolderNotEmpty = ENOTEMPTY, FileTooLarge = EFBIG, RequestAborted = ECANCELED;
+    public const string ZoneStream = "user.xdg.origin.url";
+    const string ReferrerStream = "user.xdg.referrer.url";
+
+    // Verified from /usr/include/linux/fs.h: _IOW(0x94, 9, int)
+    const ulong FICLONE = 0x40049409UL;
+    const int XATTR_SIZE_MAX = 65536;
+
+    // Stage-4 safety gate (Abschnitt 7): disabled until all write tests pass.
+    internal static bool WritesEnabled = false;
+    /// <summary>Test-only root path where writes are allowed while WritesEnabled is false.</summary>
+    internal static string TestWriteRoot;
+    /// <summary>For tests: forces renameat2(RENAME_NOREPLACE) to behave as unsupported (EINVAL).</summary>
+    internal static bool TestNoRenameNoReplace;
+    /// <summary>For tests: simulates a full disk after copying N bytes.</summary>
+    internal static long? TestFullAfterBytes;
+    /// <summary>For tests: called right after renaming a file to its pending-delete name and before unlink.</summary>
+    internal static Action<string, string> TestAfterDeleteRename;
+    /// <summary>For tests: makes every drive behave as one that keeps less metadata.</summary>
+    internal static Func<FileFacts, FileFacts> Poorer;
+
+    /// <summary>True when running as root (UID 0). Writing stays locked when started as root.</summary>
+    public static bool IsRootUser => geteuid() == 0;
+
+    internal static void EnsureWriteAllowed(string path) {
+      if (IsRootUser) throw new Fail(Trouble.Denied, () => L.T("Als root gestartet: Schreibzugriffe bleiben gesperrt", "Started as root: write operations remain locked"));
+      if (HasRawBytes(path)) throw new Fail(Trouble.Invalid, () => L.T("Dieser Name enthält ungültige Bytes und darf nicht geändert werden", "This name contains invalid bytes and cannot be changed"));
+      if (WritesEnabled) return;
+      if (!string.IsNullOrEmpty(TestWriteRoot) && IsSameOrInside(path, TestWriteRoot)) return;
+      throw new Fail(Trouble.Denied, () => L.T("Schreibzugriffe sind in dieser Portierungsstufe noch gesperrt", "Write operations are still locked in this porting stage"));
+    }
+
+    internal static void EnsureNoMountInside(string path) {
+      if (HasMountInside(path, true)) {
+        throw new Fail(Trouble.Denied, () => L.T("Darin ist ein anderer Datenträger eingehängt. Dieser Ordner darf nicht verschoben, umbenannt oder gelöscht werden", "Another drive is mounted inside this folder. It cannot be moved, renamed, or deleted"));
+      }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Timespec {
+      public long Sec;
+      public long Nsec;
+    }
+
+    [DllImport(LibC, SetLastError = true)] static extern int renameat2(int olddirfd, byte* oldpath, int newdirfd, byte* newpath, uint flags);
+    [DllImport(LibC, SetLastError = true)] static extern int renameat(int olddirfd, byte* oldpath, int newdirfd, byte* newpath);
+    [DllImport(LibC, SetLastError = true)] static extern int linkat(int olddirfd, byte* oldpath, int newdirfd, byte* newpath, int flags);
+    [DllImport(LibC, SetLastError = true)] static extern int unlinkat(int dirfd, byte* pathname, int flags);
+    [DllImport(LibC, SetLastError = true)] static extern int mkdirat(int dirfd, byte* pathname, uint mode);
+    [DllImport(LibC, SetLastError = true)] static extern int symlinkat(byte* target, int newdirfd, byte* linkpath);
+    [DllImport(LibC, SetLastError = true)] static extern int fsync(int fd);
+    [DllImport(LibC, SetLastError = true)] static extern int fchmod(int fd, uint mode);
+    [DllImport(LibC, SetLastError = true)] static extern int futimens(int fd, Timespec* times);
+    [DllImport(LibC, SetLastError = true)] static extern int ftruncate(int fd, long length);
+    [DllImport(LibC, SetLastError = true)] static extern int ioctl(int fd, ulong request, int arg);
+    [DllImport(LibC, SetLastError = true)] static extern long copy_file_range(int fdIn, long* offIn, int fdOut, long* offOut, nuint len, uint flags);
+    [DllImport(LibC, SetLastError = true)] static extern long flistxattr(int fd, byte* list, nuint size);
+    [DllImport(LibC, SetLastError = true)] static extern long fgetxattr(int fd, byte* name, byte* value, nuint size);
+    [DllImport(LibC, SetLastError = true)] static extern int fsetxattr(int fd, byte* name, byte* value, nuint size, int flags);
+    [DllImport(LibC, SetLastError = true)] static extern long llistxattr(byte* path, byte* list, nuint size);
+    [DllImport(LibC, SetLastError = true)] static extern long lgetxattr(byte* path, byte* name, byte* value, nuint size);
+    [DllImport(LibC, SetLastError = true)] static extern int lsetxattr(byte* path, byte* name, byte* value, nuint size, int flags);
+    [DllImport(LibC, EntryPoint = "realpath", SetLastError = true)] static extern IntPtr c_realpath(byte* path, byte* resolved);
+
+    // --- Looking ---
+
+    public static FileFacts Look(string path) {
+      if (StatxAt(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, out var stx) != 0) throw Core.Fail.Of(Errno);
+      DiskThreads.Beat();
+      return FromStatx(stx, path);
+    }
+
+    public static FileFacts LookThrough(string path) {
+      if (StatxAt(AT_FDCWD, path, 0, out var stx) != 0) throw Core.Fail.Of(Errno);
+      DiskThreads.Beat();
+      return FromStatx(stx, path);
+    }
+
+    public static FileFacts LookAt(int dirfd, string name) {
+      if (StatxAt(dirfd, name, AT_SYMLINK_NOFOLLOW, out var stx) != 0) throw Core.Fail.Of(Errno);
+      DiskThreads.Beat();
+      return FromStatx(stx, null);
+    }
+
+    static FileFacts FromStatx(in Statx stx, string path) {
+      var dev = MakeDev(stx.DevMajor, stx.DevMinor);
+      var btime = (stx.Mask & STATX_BTIME) != 0 ? ToNs(stx.Btime) : 0;
+      var mount = path != null ? MountOf(path, false) : null;
+      var unreliableInodes = mount != null && (mount.IsFatLike || mount.IsFuse);
+      var id = unreliableInodes ? default : new FileId(dev, stx.Ino, (ulong)btime);
+      var facts = new FileFacts {
+        Mode = stx.Mode,
+        Uid = stx.Uid,
+        Gid = stx.Gid,
+        Attributes = (uint)(stx.Attributes & 0xFFFFFFFFU),
+        Size = (stx.Mode & S_IFMT) == S_IFDIR ? 0 : (long)stx.Size,
+        Created = btime,
+        Accessed = ToNs(stx.Atime),
+        Modified = ToNs(stx.Mtime),
+        Changed = ToNs(stx.Ctime),
+        Dev = dev,
+        Ino = stx.Ino,
+        Id = id,
+      };
+      return Poorer == null ? facts : Poorer(facts);
+    }
+
+    public static bool Exists(string path) {
+      if (StatxAt(AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, out _) == 0) return true;
+      var err = Errno;
+      if (err == ENOENT || err == ENOTDIR) return false;
+      if (err == EACCES) return true;
+      throw Core.Fail.Of(err);
+    }
+
+    public static string RealPath(string path) {
+      var bytes = ToBytesZ(path);
+      var buf = new byte[4096];
+      fixed (byte* p = bytes) fixed (byte* b = buf) {
+        var res = c_realpath(p, b);
+        if (res == IntPtr.Zero) return path;
+        var len = 0;
+        while (len < buf.Length && b[len] != 0) len++;
+        return FromBytes(b, len, out _);
+      }
+    }
+
+    public static string TrueName(string path) => Paths.Name(path);
+
+    public static string VolumeRoot(string path) => MountOf(path, false)?.MountPoint ?? "/";
+
+    public static bool IsNetwork(string root) => MountOf(root, false)?.IsNetwork ?? false;
+
+    public static string FileSystem(string root) => MountOf(root, false)?.FsType ?? "";
+
+    public static bool SupportsChangeTime(string root) => MountOf(root, false)?.SupportsChangeTime ?? false;
+
+    public static (long Free, long Total) Space(string folder) {
+      var bytes = ToBytesZ(folder);
+      StatVfs vfs;
+      fixed (byte* p = bytes) {
+        if (statvfs(p, &vfs) != 0) throw Core.Fail.Of(Errno);
+      }
+      var unit = vfs.FrSize != 0 ? vfs.FrSize : vfs.BSize;
+      return ((long)(vfs.BAvail * unit), (long)(vfs.Blocks * unit));
+    }
+
+    public static uint AccountIdNum => getuid();
+
+    public static bool IsHiddenName(string name) => name.Length > 0 && name[0] == '.';
+
+    // --- Extended attributes (xattrs) ---
+
+    public static bool IsIgnoredXattr(string name) =>
+      name == ZoneStream || name == ReferrerStream ||
+      name.StartsWith("system.posix_acl_", StringComparison.Ordinal) ||
+      name.StartsWith("security.selinux", StringComparison.Ordinal);
+
+    public static List<(string Name, long Size)> Xattrs(string path) {
+      var list = new List<(string, long)>();
+      var pBytes = ToBytesZ(path);
+      fixed (byte* p = pBytes) {
+        var needed = llistxattr(p, null, 0);
+        if (needed <= 0) {
+          var err = needed < 0 ? Errno : 0;
+          if (err == 0 || err == EOPNOTSUPP || err == ENOSYS || err == ENODATA || err == EINVAL) return list;
+          throw Core.Fail.Of(err);
+        }
+        var namesBuf = new byte[needed];
+        fixed (byte* nb = namesBuf) {
+          var got = llistxattr(p, nb, (nuint)namesBuf.Length);
+          if (got <= 0) return list;
+          var start = 0;
+          for (var i = 0; i < got; i++) {
+            if (nb[i] != 0) continue;
+            var name = Encoding.UTF8.GetString(namesBuf, start, i - start);
+            start = i + 1;
+            if (IsIgnoredXattr(name)) continue;
+            var nBytes = ToBytesZ(name);
+            long size;
+            fixed (byte* np = nBytes) size = lgetxattr(p, np, null, 0);
+            if (size >= 0) list.Add((name, size));
+          }
+        }
+      }
+      return list;
+    }
+
+    static bool CopyXattrs(int srcFd, int dstFd, bool fatLike, out bool lostImportant) {
+      lostImportant = false;
+      var needed = flistxattr(srcFd, null, 0);
+      if (needed <= 0) return true;
+      var namesBuf = new byte[needed];
+      fixed (byte* nb = namesBuf) {
+        var got = flistxattr(srcFd, nb, (nuint)namesBuf.Length);
+        if (got <= 0) return true;
+        var valBuf = new byte[XATTR_SIZE_MAX];
+        var start = 0;
+        for (var i = 0; i < got; i++) {
+          if (nb[i] != 0) continue;
+          var name = Encoding.UTF8.GetString(namesBuf, start, i - start);
+          start = i + 1;
+          if (name.StartsWith("system.posix_acl_", StringComparison.Ordinal) || name.StartsWith("security.", StringComparison.Ordinal)) continue;
+          var nBytes = ToBytesZ(name);
+          fixed (byte* np = nBytes) fixed (byte* vb = valBuf) {
+            var vLen = fgetxattr(srcFd, np, vb, (nuint)valBuf.Length);
+            if (vLen < 0) continue;
+            if (fsetxattr(dstFd, np, vb, (nuint)vLen, 0) != 0) {
+              var err = Errno;
+              if (err == EOPNOTSUPP || err == ENOSYS || err == ENOTSUP() || err == EPERM || err == EACCES || (fatLike && err == EINVAL)) {
+                if (name != ZoneStream && name != ReferrerStream) lostImportant = true;
+              } else {
+                throw Core.Fail.Of(err);
+              }
+            }
+          }
+        }
+      }
+      return !lostImportant;
+    }
+
+    static int ENOTSUP() => EOPNOTSUPP;
+
+    public static byte[] ReadXattr(string path, string name) {
+      var pBytes = ToBytesZ(path);
+      var nBytes = ToBytesZ(name);
+      fixed (byte* p = pBytes) fixed (byte* n = nBytes) {
+        var len = lgetxattr(p, n, null, 0);
+        if (len < 0) {
+          var err = Errno;
+          if (err == ENODATA || err == EOPNOTSUPP || err == ENOSYS) return null;
+          throw Core.Fail.Of(err);
+        }
+        var buf = new byte[len];
+        fixed (byte* b = buf) {
+          var got = lgetxattr(p, n, b, (nuint)buf.Length);
+          if (got < 0) return null;
+          if (got != buf.Length) Array.Resize(ref buf, (int)got);
+          return buf;
+        }
+      }
+    }
+
+    public static bool TryWriteXattr(string path, string name, byte[] data) {
+      EnsureWriteAllowed(path);
+      var pBytes = ToBytesZ(path);
+      var nBytes = ToBytesZ(name);
+      fixed (byte* p = pBytes) fixed (byte* n = nBytes) fixed (byte* d = data) {
+        return lsetxattr(p, n, d, (nuint)data.Length, 0) == 0;
+      }
+    }
+
+    public static bool SameXattrContent(string a, string b, string name) {
+      var va = ReadXattr(a, name);
+      var vb = ReadXattr(b, name);
+      if (va == null || vb == null) return va == vb;
+      return va.AsSpan().SequenceEqual(vb);
+    }
+
+    // --- Reading and writing file content ---
+
+    public static RawFile OpenRead(string path) {
+      var facts = Look(path);
+      if (facts.IsSpecial) throw new Fail(Trouble.Invalid, () => L.T("Gerätedateien, Pipes und Sockets lassen sich nicht lesen", "Device files, pipes and sockets cannot be read"));
+      var bytes = ToBytesZ(path);
+      int fd;
+      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_NOFOLLOW | O_CLOEXEC, 0);
+      if (fd < 0) throw Core.Fail.Of(Errno);
+      return new RawFile(fd, true);
+    }
+
+    public static RawFile Create(string path, uint mode = 0x1A4 /* 0644 */) {
+      EnsureWriteAllowed(path);
+      var bytes = ToBytesZ(path);
+      int fd;
+      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode);
+      if (fd < 0) throw Core.Fail.Of(Errno);
+      return new RawFile(fd, false);
+    }
+
+    public sealed class RawFile : Stream {
+      readonly bool isReading;
+      int fd;
+      long position;
+
+      public RawFile(int fd, bool isReading) => (this.fd, this.isReading) = (fd, isReading);
+      ~RawFile() => Dispose(false);
+
+      public override bool CanRead => isReading;
+      public override bool CanWrite => !isReading;
+      public override bool CanSeek => true;
+      public override long Position {
+        get => position;
+        set => position = value;
+      }
+
+      public override long Length {
+        get {
+          Statx stx;
+          var empty = new byte[] { 0 };
+          fixed (byte* e = empty) {
+            if (statx(fd, e, AT_EMPTY_PATH, STATX_SIZE, &stx) != 0) throw Core.Fail.Of(Errno);
+          }
+          return (long)stx.Size;
+        }
+      }
+
+      public override int Read(byte[] buffer, int offset, int count) {
+        if (offset < 0 || count < 0 || count > buffer.Length - offset) throw new ArgumentOutOfRangeException(nameof(count));
+        if (count == 0) return 0;
+        fixed (byte* b = &buffer[offset]) {
+          for (;;) {
+            var n = pread(fd, b, (nuint)count, position);
+            if (n >= 0) {
+              position += n;
+              return (int)n;
+            }
+            if (Errno != EINTR) throw Core.Fail.Of(Errno);
+          }
+        }
+      }
+
+      public override void Write(byte[] buffer, int offset, int count) {
+        if (offset < 0 || count < 0 || count > buffer.Length - offset) throw new ArgumentOutOfRangeException(nameof(count));
+        while (count > 0) {
+          fixed (byte* b = &buffer[offset]) {
+            var n = pwrite(fd, b, (nuint)count, position);
+            if (n < 0) {
+              if (Errno == EINTR) continue;
+              throw Core.Fail.Of(Errno);
+            }
+            position += n;
+            offset += (int)n;
+            count -= (int)n;
+          }
+        }
+      }
+
+      public override long Seek(long offset, SeekOrigin origin) => position = offset + (origin == SeekOrigin.Begin ? 0 : origin == SeekOrigin.Current ? position : Length);
+      public override void SetLength(long value) {
+        if (ftruncate(fd, value) != 0) throw Core.Fail.Of(Errno);
+      }
+      public override void Flush() { }
+
+      protected override void Dispose(bool disposing) {
+        if (fd >= 0) close(fd);
+        fd = -1;
+        base.Dispose(disposing);
+      }
+    }
+
+    // --- Copying (FICLONE, copy_file_range, sparse-aware fallback, fsync file & dir) ---
+
+    public static void CopyFile(string from, string to, Func<long, bool> progress) {
+      EnsureWriteAllowed(to);
+      var srcFacts = Look(from);
+      if (srcFacts.IsLink) throw new Fail(Trouble.Invalid, () => L.T("Verknüpfungen werden nicht als Datei kopiert", "Links are not copied as files"));
+      if (srcFacts.IsFolder) throw new Fail(Trouble.Invalid, () => L.T("Ordner werden nicht als Datei kopiert", "Folders are not copied as files"));
+      if (srcFacts.IsSpecial) throw new Fail(Trouble.Invalid, () => L.T("Pipes, Sockets und Gerätedateien lassen sich nicht kopieren", "Pipes, sockets and device files cannot be copied"));
+
+      var fromBytes = ToBytesZ(from);
+      var toBytes = ToBytesZ(to);
+      int srcFd = -1, dstFd = -1;
+      var created = false;
+      try {
+        fixed (byte* fp = fromBytes) srcFd = openat(AT_FDCWD, fp, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0);
+        if (srcFd < 0) throw Core.Fail.Of(Errno);
+
+        // Verify opened fd is still a regular file.
+        Statx openStx;
+        var empty = new byte[] { 0 };
+        fixed (byte* e = empty) if (statx(srcFd, e, AT_EMPTY_PATH, STATX_TYPE | STATX_MODE | STATX_SIZE | STATX_MTIME | STATX_ATIME, &openStx) != 0) throw Core.Fail.Of(Errno);
+        if ((openStx.Mode & S_IFMT) != S_IFREG) throw new Fail(Trouble.Invalid, () => L.T("Pipes, Sockets und Gerätedateien lassen sich nicht kopieren", "Pipes, sockets and device files cannot be copied"));
+
+        var mode = (uint)(openStx.Mode & 0x1FF); // rwxrwxrwx
+        fixed (byte* tp = toBytes) dstFd = openat(AT_FDCWD, tp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode);
+        if (dstFd < 0) throw Core.Fail.Of(Errno);
+        created = true;
+
+        var total = (long)openStx.Size;
+        var copied = 0L;
+        var cloned = !TestFullAfterBytes.HasValue && ioctl(dstFd, FICLONE, srcFd) == 0;
+        if (cloned) {
+          copied = total;
+          DiskThreads.Beat();
+          if (!progress(copied)) throw new Cancelled();
+        } else {
+          copied = CopyDataSparseAware(srcFd, dstFd, total, progress);
+        }
+
+        // Preserve mode, times and xattrs (best effort on FAT/exFAT/FUSE).
+        var targetMount = MountOf(to, false);
+        var fatLike = targetMount != null && (targetMount.IsFatLike || targetMount.IsNtfs || targetMount.IsFuse);
+        if (fchmod(dstFd, mode) != 0 && !fatLike) {
+          var err = Errno;
+          if (err != EPERM && err != EOPNOTSUPP && err != EINVAL) throw Core.Fail.Of(err);
+        }
+        var times = stackalloc Timespec[2];
+        times[0] = new Timespec { Sec = openStx.Atime.Sec, Nsec = openStx.Atime.Nsec };
+        times[1] = new Timespec { Sec = openStx.Mtime.Sec, Nsec = openStx.Mtime.Nsec };
+        futimens(dstFd, times);
+
+        CopyXattrs(srcFd, dstFd, fatLike, out _);
+
+        if (fsync(dstFd) != 0) {
+          var err = Errno;
+          if (err != EINVAL && err != EROFS && err != EOPNOTSUPP) throw Core.Fail.Of(err);
+        }
+        close(dstFd);
+        dstFd = -1;
+        FlushDir(Paths.Parent(to));
+      } catch {
+        if (dstFd >= 0) close(dstFd);
+        if (created) {
+          fixed (byte* tp = toBytes) unlinkat(AT_FDCWD, tp, 0);
+        }
+        throw;
+      } finally {
+        if (srcFd >= 0) close(srcFd);
+      }
+    }
+
+    static long CopyDataSparseAware(int srcFd, int dstFd, long total, Func<long, bool> progress) {
+      const long Chunk = 1 << 20;
+      long offset = 0;
+      var useCfr = true;
+      var buf = new byte[Chunk];
+
+      while (offset < total) {
+        if (TestFullAfterBytes.HasValue && offset >= TestFullAfterBytes.Value) throw Core.Fail.Of(ENOSPC);
+
+        // Skip sparse holes without allocating zeroes on disk.
+        var dataStart = lseek(srcFd, offset, SEEK_DATA);
+        if (dataStart < 0) {
+          var err = Errno;
+          if (err == ENXIO) {
+            // Rest of file is a hole.
+            if (ftruncate(dstFd, total) != 0) throw Core.Fail.Of(Errno);
+            offset = total;
+            break;
+          }
+          dataStart = offset;
+        }
+        if (dataStart > offset) {
+          offset = dataStart;
+          if (offset >= total) {
+            if (ftruncate(dstFd, total) != 0) throw Core.Fail.Of(Errno);
+            break;
+          }
+        }
+        var holeStart = lseek(srcFd, offset, SEEK_HOLE);
+        if (holeStart < 0 || holeStart > total) holeStart = total;
+        var spanEnd = holeStart;
+
+        while (offset < spanEnd) {
+          var want = Math.Min(Chunk, spanEnd - offset);
+          if (TestFullAfterBytes.HasValue) want = Math.Min(want, Math.Max(1, TestFullAfterBytes.Value - offset));
+          long done;
+          if (useCfr) {
+            var inOff = offset;
+            var outOff = offset;
+            done = copy_file_range(srcFd, &inOff, dstFd, &outOff, (nuint)want, 0);
+            if (done < 0) {
+              var err = Errno;
+              if (err == EXDEV || err == EINVAL || err == ENOSYS || err == EOPNOTSUPP) {
+                useCfr = false;
+                continue;
+              }
+              if (err == EINTR) continue;
+              throw Core.Fail.Of(err);
+            }
+          } else {
+            fixed (byte* b = buf) {
+              done = pread(srcFd, b, (nuint)want, offset);
+              if (done < 0) {
+                if (Errno == EINTR) continue;
+                throw Core.Fail.Of(Errno);
+              }
+              if (done == 0) break;
+              long written = 0;
+              while (written < done) {
+                var w = pwrite(dstFd, b + written, (nuint)(done - written), offset + written);
+                if (w < 0) {
+                  if (Errno == EINTR) continue;
+                  throw Core.Fail.Of(Errno);
+                }
+                written += w;
+              }
+            }
+          }
+          if (done == 0) { offset = total; break; }
+          offset += done;
+          if (TestFullAfterBytes.HasValue && offset >= TestFullAfterBytes.Value) throw Core.Fail.Of(ENOSPC);
+          DiskThreads.Beat();
+          if (!progress(offset)) throw new Cancelled();
+        }
+      }
+      if (ftruncate(dstFd, total) != 0) throw Core.Fail.Of(Errno);
+      return offset;
+    }
+
+    public static void Flush(string path) {
+      var bytes = ToBytesZ(path);
+      int fd;
+      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0);
+      if (fd < 0) return;
+      try {
+        if (fsync(fd) != 0) {
+          var err = Errno;
+          if (err != EINVAL && err != EROFS && err != EOPNOTSUPP && err != EBADF) throw Core.Fail.Of(err);
+        }
+      } finally {
+        close(fd);
+      }
+    }
+
+    public static void FlushDir(string folder) {
+      if (string.IsNullOrEmpty(folder)) return;
+      var bytes = ToBytesZ(folder);
+      int fd;
+      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);
+      if (fd < 0) return;
+      try {
+        fsync(fd);
+      } finally {
+        close(fd);
+      }
+    }
+
+    // --- Changing ---
+
+    public static void SetTimes(string path, long created, long modified) {
+      EnsureWriteAllowed(path);
+      if (modified == 0) return;
+      var bytes = ToBytesZ(path);
+      int fd;
+      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0);
+      if (fd < 0) return;
+      try {
+        var times = stackalloc Timespec[2];
+        const long UTIME_OMIT = (1L << 30) - 2L;
+        times[0] = new Timespec { Sec = 0, Nsec = UTIME_OMIT };
+        times[1] = new Timespec { Sec = modified / 1_000_000_000L, Nsec = modified % 1_000_000_000L };
+        futimens(fd, times);
+      } finally {
+        close(fd);
+      }
+    }
+
+    public static void SetMode(string path, ushort mode) {
+      EnsureWriteAllowed(path);
+      var bytes = ToBytesZ(path);
+      int fd;
+      fixed (byte* p = bytes) fd = openat(AT_FDCWD, p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0);
+      if (fd < 0) return;
+      try {
+        fchmod(fd, (uint)(mode & 0x1FF));
+      } finally {
+        close(fd);
+      }
+    }
+
+    public static void CreateFolder(string path, uint mode = 0x1ED /* 0755 */) {
+      EnsureWriteAllowed(path);
+      var bytes = ToBytesZ(path);
+      fixed (byte* p = bytes) {
+        if (mkdirat(AT_FDCWD, p, mode) != 0) throw Core.Fail.Of(Errno);
+      }
+      FlushDir(Paths.Parent(path));
+    }
+
+    /// <summary>
+    /// Moves/renames without EVER overwriting an existing target.
+    /// Uses renameat2(RENAME_NOREPLACE); falls back to link+unlink (files) or mkdir+rename+rmdir (empty dirs) when unsupported.
+    /// </summary>
+    public static void Move(string from, string to) {
+      EnsureWriteAllowed(from);
+      EnsureWriteAllowed(to);
+      var facts = Look(from);
+      if (facts.IsFolder) EnsureNoMountInside(from);
+      if (from == to) return;
+
+      var fromB = ToBytesZ(from);
+      var toB = ToBytesZ(to);
+      int res;
+      if (TestNoRenameNoReplace) {
+        res = -1;
+        SetErrnoFallback();
+      } else {
+        fixed (byte* fp = fromB) fixed (byte* tp = toB) res = renameat2(AT_FDCWD, fp, AT_FDCWD, tp, RENAME_NOREPLACE);
+      }
+      if (res == 0) {
+        FlushDir(Paths.Parent(to));
+        return;
+      }
+      var err = TestNoRenameNoReplace ? EINVAL : Errno;
+      if (err != EINVAL && err != ENOSYS && err != EOPNOTSUPP) throw Core.Fail.Of(err);
+
+      // Fallback when filesystem does not support RENAME_NOREPLACE.
+      if (!facts.IsFolder) {
+        // Atomic link fails with EEXIST if target already exists.
+        fixed (byte* fp = fromB) fixed (byte* tp = toB) {
+          if (linkat(AT_FDCWD, fp, AT_FDCWD, tp, 0) != 0) throw Core.Fail.Of(Errno);
+          if (unlinkat(AT_FDCWD, fp, 0) != 0) {
+            var uErr = Errno;
+            unlinkat(AT_FDCWD, tp, 0);
+            throw Core.Fail.Of(uErr);
+          }
+        }
+        FlushDir(Paths.Parent(to));
+        return;
+      }
+
+      // Directory fallback: create empty target with mkdir (EEXIST means taken!), then replace it atomically with renameat.
+      fixed (byte* fp = fromB) fixed (byte* tp = toB) {
+        if (mkdirat(AT_FDCWD, tp, 0x1ED /* 0755 */) != 0) throw Core.Fail.Of(Errno);
+        if (renameat(AT_FDCWD, fp, AT_FDCWD, tp) != 0) {
+          var rErr = Errno;
+          if (unlinkat(AT_FDCWD, tp, AT_REMOVEDIR) != 0) {
+            throw new Fail(Trouble.Conflict, () => L.T("Das Zielverzeichnis ließ sich nicht sicher reservieren", "The target directory could not be reserved safely"), rErr);
+          }
+          throw Core.Fail.Of(rErr);
+        }
+      }
+      FlushDir(Paths.Parent(to));
+    }
+
+    static void SetErrnoFallback() { }
+
+    /// <summary>Atomic replace for NeuroGrid's own config/settings files only.</summary>
+    public static void ReplaceOwnFile(string from, string to) {
+      var fromB = ToBytesZ(from);
+      var toB = ToBytesZ(to);
+      fixed (byte* fp = fromB) fixed (byte* tp = toB) {
+        if (renameat(AT_FDCWD, fp, AT_FDCWD, tp) != 0) throw Core.Fail.Of(Errno);
+      }
+      FlushDir(Paths.Parent(to));
+    }
+
+    // --- Safe Delete (rename-verify-unlink protocol, Abschnitt 6) ---
+
+    const string DelTempPrefix = ".neurogrid-del-", DelTempSuffix = ".rm";
+
+    public static bool IsPendingDeleteName(ReadOnlySpan<char> name) =>
+      name.Length == DelTempPrefix.Length + 12 + DelTempSuffix.Length &&
+      name.StartsWith(DelTempPrefix.AsSpan(), StringComparison.Ordinal) &&
+      name.EndsWith(DelTempSuffix.AsSpan(), StringComparison.Ordinal);
+
+    /// <summary>Checks whether any readable process in /proc/*/fd has the file (by dev+ino) open for writing.</summary>
+    static bool IsOpenForWriteElsewhere(ulong dev, ulong ino) {
+      try {
+        var myPid = System.Diagnostics.Process.GetCurrentProcess().Id.ToString();
+        foreach (var procDir in Directory.EnumerateDirectories("/proc")) {
+          var name = Path.GetFileName(procDir);
+          if (name == myPid || name.Length == 0 || name[0] < '0' || name[0] > '9') continue;
+          var fdDir = Path.Combine(procDir, "fd");
+          IEnumerable<string> fds;
+          try {
+            fds = Directory.EnumerateFiles(fdDir);
+          } catch {
+            continue;
+          }
+          foreach (var fdPath in fds) {
+            try {
+              if (StatxAt(AT_FDCWD, fdPath, 0, out var stx) != 0) continue;
+              if (MakeDev(stx.DevMajor, stx.DevMinor) != dev || stx.Ino != ino) continue;
+              var fdInfoPath = Path.Combine(procDir, "fdinfo", Path.GetFileName(fdPath));
+              var info = File.ReadAllText(fdInfoPath);
+              foreach (var line in info.Split('\n')) {
+                if (!line.StartsWith("flags:", StringComparison.Ordinal)) continue;
+                var octalStr = line.Substring(6).Trim();
+                var flags = Convert.ToInt32(octalStr, 8);
+                var acc = flags & 3; // O_ACCMODE: 0=RDONLY, 1=WRONLY, 2=RDWR
+                if (acc == 1 || acc == 2) return true;
+              }
+            } catch { }
+          }
+        }
+      } catch { }
+      return false;
+    }
+
+    /// <summary>
+    /// Safely deletes a file, symlink, or empty folder ONLY if `still(facts, checkPath)` agrees.
+    /// For files/symlinks: renames to a unique `.neurogrid-del-*.rm` name first (recorded in TempNotes),
+    /// verifies dev/ino/size/mtime/ctime, checks /proc/*/fd for writers, and passes `tempPath` to `still`.
+    /// On any mismatch, exception, or cancellation, renames back without overwriting.
+    /// </summary>
+    public static bool Delete(string path, Func<FileFacts, string, bool> still) {
+      EnsureWriteAllowed(path);
+      var parent = Paths.Parent(path) ?? "/";
+      var name = Paths.Name(path);
+      var parentB = ToBytesZ(parent);
+      int dirFd;
+      fixed (byte* pb = parentB) dirFd = openat(AT_FDCWD, pb, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);
+      if (dirFd < 0) throw Core.Fail.Of(Errno);
+
+      try {
+        var before = LookAt(dirFd, name);
+        if (before.IsFolder) {
+          EnsureNoMountInside(path);
+          if (!still(before, path)) return false;
+          var nb = ToBytesZ(name);
+          fixed (byte* np = nb) {
+            if (unlinkat(dirFd, np, AT_REMOVEDIR) != 0) throw Core.Fail.Of(Errno);
+          }
+          return true;
+        }
+
+        // Refuse if another readable process holds it open for writing.
+        if (before.IsRegular && IsOpenForWriteElsewhere(before.Dev, before.Ino)) return false;
+
+        var tempName = DelTempPrefix + TempNotes.Program + Guid.NewGuid().ToString("N").Substring(0, 6) + DelTempSuffix;
+        var tempPath = Paths.Join(parent, tempName);
+        var fromB = ToBytesZ(name);
+        var tempB = ToBytesZ(tempName);
+
+        TempNotes.RecordPendingDelete(path, tempPath);
+        int r;
+        fixed (byte* fp = fromB) fixed (byte* tp = tempB) r = renameat2(dirFd, fp, dirFd, tp, RENAME_NOREPLACE);
+        if (r != 0) {
+          TempNotes.ClearPendingDelete(path, tempPath);
+          throw Core.Fail.Of(Errno);
+        }
+
+        var restored = false;
+        void RestoreBack() {
+          if (restored) return;
+          restored = true;
+          fixed (byte* fp = fromB) fixed (byte* tp = tempB) {
+            var ok = !TestNoRenameNoReplace && renameat2(dirFd, tp, dirFd, fp, RENAME_NOREPLACE) == 0;
+            if (!ok) {
+              var rErr = TestNoRenameNoReplace ? EINVAL : Errno;
+              if (rErr == EINVAL || rErr == ENOSYS || rErr == EOPNOTSUPP) {
+                if (linkat(dirFd, tp, dirFd, fp, 0) == 0) {
+                  if (unlinkat(dirFd, tp, 0) == 0) ok = true;
+                  else unlinkat(dirFd, fp, 0);
+                }
+              }
+            }
+            if (ok) TempNotes.ClearPendingDelete(path, tempPath);
+          }
+        }
+
+        try {
+          TestAfterDeleteRename?.Invoke(path, tempPath);
+
+          var after = LookAt(dirFd, tempName);
+          // Rename updates ctime, so verify dev, ino, mode, size and mtime match, and supply pre-rename ctime to `still`.
+          if (after.Dev != before.Dev || after.Ino != before.Ino || after.Mode != before.Mode || after.Size != before.Size || after.Modified != before.Modified) {
+            RestoreBack();
+            return false;
+          }
+          after.Changed = before.Changed;
+
+          if (!still(after, tempPath)) {
+            RestoreBack();
+            return false;
+          }
+
+          fixed (byte* tp = tempB) {
+            if (unlinkat(dirFd, tp, 0) != 0) {
+              var err = Errno;
+              RestoreBack();
+              throw Core.Fail.Of(err);
+            }
+          }
+          restored = true;
+          TempNotes.ClearPendingDelete(path, tempPath);
+          return true;
+        } catch {
+          RestoreBack();
+          throw;
+        }
+      } finally {
+        close(dirFd);
+      }
+    }
+
+    public static bool Delete(string path, Func<FileFacts, bool> still) => Delete(path, (facts, _) => still(facts));
+
+    // --- Links ---
+
+    public static LinkGoal ReadLink(string path) {
+      var target = ReadLinkAt(AT_FDCWD, path);
+      return new LinkGoal { Written = target, Relative = !target.StartsWith("/", StringComparison.Ordinal) };
+    }
+
+    public static void CreateSymlink(string path, string goal) {
+      EnsureWriteAllowed(path);
+      var goalB = ToBytesZ(goal);
+      var pathB = ToBytesZ(path);
+      fixed (byte* gp = goalB) fixed (byte* pp = pathB) {
+        if (symlinkat(gp, AT_FDCWD, pp) != 0) throw Core.Fail.Of(Errno);
+      }
+    }
+
+    // --- Patience ---
+
+    public static void Patiently(Action attempt, bool patient = true) {
+      for (var i = 1; ; i++) {
+        try {
+          attempt();
+          return;
+        } catch (Fail fail) when (patient && i < 4 && (fail.Kind == Trouble.InUse || fail.Code == EBUSY)) {
+          Thread.Sleep(50 * i);
+        }
+      }
+    }
+  }
+}
+#endif
