@@ -1,8 +1,6 @@
 using System;
 using System.IO;
-using System.Net.Sockets;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading;
 using NeuroGrid.Core;
 using UnityEngine;
@@ -77,90 +75,43 @@ namespace NeuroGrid.App {
     [DllImport("user32")] static extern bool ShowWindow(IntPtr window, int how);
     [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr window);
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-    const int O_RDWR = 0x2, O_CREAT = 0x40, O_CLOEXEC = 0x80000, LOCK_EX = 2, LOCK_NB = 4;
-    static int lockFd = -1;
-    static string sockPath;
-    static Socket listener;
-    static volatile bool stopServer;
+    const int WaitMs = 2500;
+    static SingleStart start;
 
+    /// <summary>
+    /// Shows the NeuroGrid that is open already and tells whether there is one. A start with an argument, such as a folder, goes on by itself.
+    /// Whether it does or not, it takes the lock if that is free, so that the next start finds it.
+    /// </summary>
     public static bool ShowOther() {
-      if (Environment.GetCommandLineArgs().Length > 1) return false;
-      var dir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
-      if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) dir = Store.DefaultFolder;
-      try { Directory.CreateDirectory(dir); } catch { return false; }
-
-      var id = Sign();
-      var lockPath = Path.Combine(dir, "neurogrid-" + id + ".lock");
-      sockPath = Path.Combine(dir, "neurogrid-" + id + ".sock");
-
-      lockFd = open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC, 0x180 /* 0600 */);
-      if (lockFd < 0) return false;
-      if (flock(lockFd, LOCK_EX | LOCK_NB) != 0) {
-        close(lockFd);
-        lockFd = -1;
-        // Another instance holds the lock: notify it via Unix socket.
-        NotifyOther(sockPath);
-        return true;
+      var folder = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+      if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = Store.DefaultFolder;
+      try {
+        Directory.CreateDirectory(folder);
+      } catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) {
+        return false;
       }
-
-      StartListener(sockPath);
+      start = new SingleStart(folder, "neurogrid-" + Sign(), Show);
+      if (start.Take()) return false;
+      if (Environment.GetCommandLineArgs().Length == 1 && start.ShowOther(WaitMs)) return true;
+      start.TakeLater();
       return false;
     }
 
-    static void NotifyOther(string path) {
-      try {
-        using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        client.Connect(new UnixDomainSocketEndPoint(path));
-        var msg = Encoding.UTF8.GetBytes("show\n");
-        client.Send(msg);
-      } catch { }
-    }
+    /// <summary>Wayland does not let a window come to the front by itself, so a note has to do. One that hangs or is about to end does not answer.</summary>
+    static void Show(Action answer) => Main.Post(() => {
+      if (Main.Ending) return;
+      Ng.Dialogs?.Notice(L.T("NeuroGrid ist bereits geöffnet.", "NeuroGrid is already open."), NoticeKind.Good);
+      answer();
+    });
 
-    static void StartListener(string path) {
-      try { if (File.Exists(path)) File.Delete(path); } catch { }
-      try {
-        listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        listener.Bind(new UnixDomainSocketEndPoint(path));
-        listener.Listen(4);
-        new Thread(() => {
-          while (!stopServer) {
-            try {
-              using var client = listener.Accept();
-              var buf = new byte[64];
-              var n = client.Receive(buf);
-              if (n > 0) {
-                Main.Post(() => Ng.Dialogs?.Notice(L.T("NeuroGrid ist bereits geöffnet.", "NeuroGrid is already open."), NoticeKind.Good));
-              }
-            } catch {
-              if (stopServer) break;
-            }
-          }
-        }) { IsBackground = true, Name = "NeuroGrid OnlyOne" }.Start();
-      } catch { }
-    }
-
-    public static void LetGo() {
-      stopServer = true;
-      try { listener?.Dispose(); } catch { }
-      listener = null;
-      if (!string.IsNullOrEmpty(sockPath)) {
-        try { if (File.Exists(sockPath)) File.Delete(sockPath); } catch { }
-      }
-      if (lockFd >= 0) {
-        close(lockFd);
-        lockFd = -1;
-      }
-    }
+    /// <summary>Everything is saved, so the next one may begin.</summary>
+    public static void LetGo() => start?.LetGo();
 
     static string Sign() {
       var number = 14695981039346656037UL;
       foreach (var letter in Store.DefaultFolder) number = (number ^ letter) * 1099511628211UL;
       return number.ToString("x16");
     }
-
-    [DllImport("libc.so.6", SetLastError = true)] static extern int open(string pathname, int flags, uint mode);
-    [DllImport("libc.so.6", SetLastError = true)] static extern int close(int fd);
-    [DllImport("libc.so.6", SetLastError = true)] static extern int flock(int fd, int operation);
 #endif
   }
 }

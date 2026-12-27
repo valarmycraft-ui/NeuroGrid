@@ -432,7 +432,11 @@ namespace NeuroGrid.App {
         if (text.Trim().Length == 0) return L.T("Zum Beispiel /home", "For example /home");
 #endif
         try {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           path = Paths.Normalize(text.Trim().Trim('"'));
+#else
+          path = Paths.Normalize(Paths.Typed(text) ?? text);
+#endif
           return "";
         } catch (FileTrouble trouble) {
           return trouble.Message;

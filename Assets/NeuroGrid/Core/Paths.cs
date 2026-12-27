@@ -198,6 +198,19 @@ namespace NeuroGrid.Core {
       return sb.ToString();
     }
 
+    /// <summary>
+    /// What someone typed or pasted as a path, not normal yet. Null if it is none. A path that begins with '/' stays as it is, as spaces and quotes at its end can belong to the name.
+    /// </summary>
+    public static string Typed(string text) {
+      if (text.StartsWith("/", StringComparison.Ordinal)) return text;
+      text = text.Trim();
+      if (text.Length > 1 && text[0] == '"' && text[text.Length - 1] == '"') text = text.Substring(1, text.Length - 2);
+      if (text.StartsWith("/", StringComparison.Ordinal)) return text;
+      if (text != "~" && !text.StartsWith("~/", StringComparison.Ordinal)) return null;
+      var home = Environment.GetEnvironmentVariable("HOME") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+      return home.TrimEnd('/') + "/" + text.Substring(Math.Min(2, text.Length));
+    }
+
     /// <summary>Deepest displayed Matrix Hub gate containing path. Uses cached mount table and never hits disk.</summary>
     public static string RootOf(string path) => Linux.RootOfCached(path);
 

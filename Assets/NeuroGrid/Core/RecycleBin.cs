@@ -392,6 +392,8 @@ namespace NeuroGrid.Core {
     }
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
     public static Task<List<RecycledItem>> List(CancellationToken token = default) => LinuxTrash.List(token);
+    /// <summary>Whether something lies in one of the bins of the user. Does not touch the drive.</summary>
+    public static bool Holds(string path) => LinuxTrash.IsInsideTrash(path);
     internal static bool IsOdd(string name) => false;
     internal static RecycledItem Read(string info) => LinuxTrash.Read(info);
     internal static List<RecycledItem> ListFolder(string folder, CancellationToken token = default) => LinuxTrash.ListFolder(folder, null, token);

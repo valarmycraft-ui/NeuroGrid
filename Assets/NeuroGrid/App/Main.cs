@@ -20,6 +20,8 @@ namespace NeuroGrid.App {
     static Main instance;
 
     public static bool Ending { get; private set; }
+    /// <summary>While a job tidies up at the end and the window is still there. Only on Linux, as Windows hides the window at once.</summary>
+    public static bool Leaving { get; private set; }
     /// <summary>Raised once, before anything is taken apart. Whoever writes or still has to save something finishes here.</summary>
     public static event Action Ends;
 
@@ -39,7 +41,18 @@ namespace NeuroGrid.App {
 
     /// <summary>The user closed the window. While there is work going on, they are asked first, as with Jack Out.</summary>
     static bool MayQuit() {
-      if (Ending || Ng.Jobs is not { Busy: true } || Ng.Hub == null || Ng.Dialogs == null) return true;
+#if !UNITY_STANDALONE_WIN && !UNITY_EDITOR_WIN
+      if (Leaving) return false;
+#endif
+      if (Ending || Ng.Jobs is not { Busy: true } || Ng.Hub == null || Ng.Dialogs == null) {
+#if !UNITY_STANDALONE_WIN && !UNITY_EDITOR_WIN
+        if (!Ending && !Application.isEditor) {
+          Quit();
+          return false;
+        }
+#endif
+        return true;
+      }
       Ng.Hub.JackOut();
       return false;
     }
@@ -55,9 +68,47 @@ namespace NeuroGrid.App {
     /// <summary>Ends the program. Unlike Application.Quit it also gets there if something hangs on the way.</summary>
     public static void Quit(int code = 0) {
       if (Ending) return;
+#if !UNITY_STANDALONE_WIN && !UNITY_EDITOR_WIN
+      if (!Application.isEditor) {
+        Run(Leave(code));
+        return;
+      }
+#endif
       Finish(code);
       Application.Quit(code);
     }
+
+#if !UNITY_STANDALONE_WIN && !UNITY_EDITOR_WIN
+    /// <summary>
+    /// The window cannot be hidden here, and the desktop offers to kill one that stands still, in the middle of tidying up. So what takes long is waited for while the picture goes on
+    /// and says what happens.
+    /// </summary>
+    static IEnumerator Leave(int code) {
+      Ending = Leaving = true;
+      tidying = new Thread(() => {
+        try {
+          Ng.Store?.Flush();
+          Ng.Jobs?.Dispose();
+        } catch (Exception error) {
+          Debug.LogException(error);
+        }
+      }) { IsBackground = true, Name = "NeuroGrid Leave" };
+      tidying.Start();
+      var begin = Time.realtimeSinceStartup;
+      // Not for the moment it usually takes, and again before the note goes away.
+      for (var tell = begin + NoteAfter; tidying.IsAlive && Time.realtimeSinceStartup - begin < FarewellBusyMs / 1000f;) {
+        if (Time.realtimeSinceStartup > tell) {
+          tell = Time.realtimeSinceStartup + NoteAgain;
+          Ng.Dialogs?.Notice(L.T("NeuroGrid wird beendet und räumt noch auf …", "NeuroGrid is closing and still tidying up …"));
+        }
+        yield return null;
+      }
+      Finish(code);
+      Application.Quit(code);
+    }
+    const float NoteAfter = 0.15f, NoteAgain = 2;
+    static Thread tidying;
+#endif
 
     void Update() {
       // Only what is there now, so that an action that posts itself again does not hold up the picture.
@@ -72,11 +123,19 @@ namespace NeuroGrid.App {
 
     /// <summary>The user closed the window.</summary>
     void OnApplicationQuit() {
+#if !UNITY_STANDALONE_WIN && !UNITY_EDITOR_WIN
+      // Unity did not ask, so there is no time for a picture. The jobs still have to tidy up.
+      if (Leaving) {
+        tidying.Join(FarewellBusyMs);
+        Finish();
+      }
+#endif
       if (!Ending) Finish();
     }
 
     static void Finish(int code = 0) {
       Ending = true;
+      Leaving = false;
       var busy = Ng.Jobs is { Busy: true };
       if (!Application.isEditor) {
         new Thread(() => {

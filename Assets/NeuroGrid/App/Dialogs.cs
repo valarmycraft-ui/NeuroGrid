@@ -273,7 +273,7 @@ namespace NeuroGrid.App {
 
     public void Update(float dt) {
       notes.Update(dt);
-      if (!Open) return;
+      if (!Open || Main.Leaving) return;
       BusyFrame = Time.frameCount;
       ReadKeys(Keyboard.current, dt);
       if (!Open) return;
