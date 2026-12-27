@@ -121,7 +121,7 @@ namespace NeuroGrid.Core {
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
     static readonly HashSet<string> ProtectedExact = BuildProtected();
 
-    static HashSet<string> BuildProtected() {
+    internal static HashSet<string> BuildProtected() {
       var set = new HashSet<string>(StringComparer.Ordinal) {
         "/", "/usr", "/etc", "/boot", "/efi", "/dev", "/proc", "/sys", "/run", "/var", "/opt", "/root", "/home",
         "/bin", "/sbin", "/lib", "/lib64", "/srv",
