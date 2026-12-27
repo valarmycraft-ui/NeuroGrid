@@ -47,7 +47,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Invoke-NeuroGr
 
 ## Ausgaben und Fehler
 
-Der Entwicklungsstand `0.1.0-alpha.1` baut ausschließlich `Assets/NeuroGrid/Scenes/XRTestScene.unity` und schreibt den Player nach `Builds/Windows/0.1.0-alpha.1/`. Die Foundation-Einstellungen für `SampleScene` stehen auf dem Git-Tag `v0.0.1`. Die Voraussetzungen für den PCVR-Start beschreibt die [PCVR-Einrichtung](PCVR_SETUP.md).
+Der Entwicklungsstand `0.1.0-alpha.1` baut ausschließlich `Assets/NeuroGrid/Scenes/XRTestScene.unity` und schreibt den Player nach `Builds/Windows/0.1.0-alpha.1/`. Die Foundation-Einstellungen für `SampleScene` stehen auf dem Git-Tag `v0.0.1`. Die Voraussetzungen für den PCVR-Start beschreibt die [PCVR-Einrichtung](../PCVR_SETUP.md).
 
 | Pfad | Inhalt |
 | --- | --- |
@@ -76,4 +76,4 @@ Der erfolgreiche Editor-Build meldete 186 Warnungen. Das Batch-Buildlog enthält
 1. Im geöffneten Projekt unter **Window > General > Test Runner > EditMode** die Assembly `NeuroGrid.Tests.EditMode` ausführen.
 2. Unter **File > Build Profiles** das Windows-Plattformprofil für **Intel 64-bit** verwenden. Für die aktuelle Vorabversion muss ausschließlich `Assets/NeuroGrid/Scenes/XRTestScene.unity` aktiviert sein. Produktname und Version unter **Edit > Project Settings > Player** kontrollieren.
 3. **Build** auswählen und als Zieldatei `Builds/Windows/0.1.0-alpha.1/NeuroGrid.exe` in einem leeren Ausgabeordner angeben. Den gesamten Player-Ordner für die Abnahme aufbewahren.
-4. Der Projektverantwortliche prüft den Player nach der [PCVR-Testanleitung](PCVR_SETUP.md).
+4. Der Projektverantwortliche prüft den Player nach der [PCVR-Testanleitung](../PCVR_SETUP.md).

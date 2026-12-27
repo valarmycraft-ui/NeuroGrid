@@ -2,7 +2,7 @@
 
 **Status:** konzeptionell mit dem Projektverantwortlichen abgestimmt; **nicht implementiert**.  
 **Stand:** 22. November 2026.  
-**Geltungsbereich:** zukünftige Ausbaustufen gemäß [ROADMAP](../ROADMAP.md), besonders Phase 2 (Fractal Rooms), Phase 5 (DataBag/Mehrfachauswahl), Phase 7 (Sortierung/Navigation) und Phase 10 (UI/Spatial Memory).
+**Geltungsbereich:** zukünftige Ausbaustufen gemäß [ROADMAP](archiv/ROADMAP.md), besonders Phase 2 (Fractal Rooms), Phase 5 (DataBag/Mehrfachauswahl), Phase 7 (Sortierung/Navigation) und Phase 10 (UI/Spatial Memory).
 
 Dieses Dokument präzisiert bestehende NG-Tickets, **ohne Ticketnummern, Phasengrenzen oder Releaseziele zu ändern**. Die aktuelle Phase 1B (NG-008/009) und deren Hardwareabnahme bleiben davon unberührt. Die Details zu Interaktionsschwellen, Renderingbudgets und UI-Geometrie sind bei der Implementierung durch Tests festzulegen.
 

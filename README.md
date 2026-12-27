@@ -2,9 +2,28 @@
 
 **Immersive File System** · *Don't browse your files. Enter your data.*
 
-NeuroGrid ist ein räumlicher Dateimanager für Windows 11 und PCVR. Laufwerke sind Tore, Ordner sind Räume, Unterordner stehen darin als Kisten und Dateien als goldene Karten in alphabetischen Regalen. Ohne Brille läuft dasselbe Programm am Bildschirm mit Maus und Tastatur.
+NeuroGrid ist ein räumlicher Dateimanager für Windows und Linux. Laufwerke sind Tore, Ordner sind Räume, Unterordner stehen darin als Kisten und Dateien als goldene Karten in alphabetischen Regalen. Bedient wird er am Bildschirm mit Maus und Tastatur, unter Windows auch in der VR-Brille.
 
-## Starten
+| | Windows 11 | Linux (x86_64) |
+| --- | --- | --- |
+| Bildschirm, Maus und Tastatur | ja | ja |
+| VR-Brille (PCVR) | ja | nein |
+| Weitergabe | `NeuroGrid-Setup.exe` | `NeuroGrid-x86_64.AppImage` |
+| Papierkorb | Windows-Papierkorb | Papierkorb des Desktops (freedesktop) |
+| Einstellungen | `%APPDATA%\NeuroGrid` | `~/.config/NeuroGrid` |
+
+Fertige Fassungen stehen unter [Releases](https://github.com/valarmycraft-ui/NeuroGrid/releases). Bisher gibt es dort nur das AppImage, das Windows-Setup folgt. Bis dahin lässt es sich [selbst bauen](#weitergeben-windows).
+
+## Starten unter Linux
+
+```bash
+chmod +x NeuroGrid-x86_64.AppImage
+./NeuroGrid-x86_64.AppImage
+```
+
+Optionen, Vorschauen und Speicherorte stehen unter [Linux im Einzelnen](#linux-im-einzelnen).
+
+## Starten unter Windows
 
 ```powershell
 .\Builds\NeuroGrid\NeuroGrid.exe
@@ -49,12 +68,12 @@ Weitere Tasten: F2 umbenennen, F4 Spatial Atlas, F5 neu laden, F7 Regalübersich
 ## So bleiben Dateien sicher
 
 - Überschrieben wird nie. Ist ein Name vergeben, wird gefragt.
-- Gelöscht wird nur in den Windows-Papierkorb. Wo es keinen gibt, etwa auf Netzwerkordnern, löscht NeuroGrid nicht.
+- Gelöscht wird nur in den Papierkorb des Systems. Wo es keinen gibt, etwa auf Netzwerkordnern, löscht NeuroGrid nicht.
 - Beim Verschieben auf ein anderes Laufwerk verschwindet das Original erst, wenn die Kopie vollständig ist und sich am Original nichts geändert hat.
 - Rückgängig nennt, was sich an einer Kopie seither geändert hat, und lässt es ohne Zustimmung liegen.
 - Räume zurücksetzen ändert nur die Anordnung, nie Dateien.
 
-Einstellungen und die Anordnung der Räume liegen in `%APPDATA%\NeuroGrid`. Es gibt keine Übertragung ins Internet.
+Einstellungen und die Anordnung der Räume liegen unter Windows in `%APPDATA%\NeuroGrid`, unter Linux in `~/.config/NeuroGrid`. Es gibt keine Übertragung ins Internet.
 
 ## Grenzen
 
@@ -62,7 +81,7 @@ Einstellungen und die Anordnung der Räume liegen in `%APPDATA%\NeuroGrid`. Es g
 - DataScan zeigt höchstens 5000 Treffer.
 - Lesbarkeit, Greifgefühl und Bildrate sind in der Brille noch nicht geprüft, ebenso echte USB-Sticks und fremde Netzwerkordner.
 
-## Weitergeben
+## Weitergeben (Windows)
 
 ```powershell
 .\tools\pack.ps1
@@ -74,7 +93,7 @@ Die Datei ist nicht signiert. Windows warnt deshalb beim Öffnen: „Weitere Inf
 
 ## Entwickeln
 
-Unity **6000.7.1f1**, Built-in Render Pipeline, OpenXR. Unity darf das Projekt dabei nicht geöffnet haben.
+Unity **6000.7.1f1**, Built-in Render Pipeline, OpenXR. Unity darf das Projekt dabei nicht geöffnet haben. Unter Windows bauen und testen:
 
 ```powershell
 .\tools\build.ps1
@@ -83,6 +102,16 @@ Unity **6000.7.1f1**, Built-in Render Pipeline, OpenXR. Unity darf das Projekt d
 ```powershell
 .\tools\build.ps1 -Test
 ```
+
+Unter Linux bauen, testen und das AppImage packen:
+
+```bash
+./tools/build.sh
+./tools/test.sh
+./tools/pack.sh
+```
+
+Entwickelt wird auf kurzlebigen Zweigen, die nach dem Zusammenführen in `main` verschwinden.
 
 | Ordner | Inhalt |
 | --- | --- |
@@ -93,29 +122,24 @@ Unity **6000.7.1f1**, Built-in Render Pipeline, OpenXR. Unity darf das Projekt d
 
 `App/Simulation.cs` spielt das Programm ohne Brille nach Skript (`NEUROGRID_SCRIPT`), mit eigenem Datenordner (`NEUROGRID_DATA`).
 
-Für die Bedienung maßgeblich sind [Bedienkonzept](docs/SPATIAL_INTERACTION_SPEC.md), [Produktkonzept](docs/CONCEPT.md), [Gestaltung](docs/DESIGN_GUIDELINES.md), [VR-Komfort](docs/VR_COMFORT.md) und [Dateisicherheit](docs/FILE_SAFETY.md). AGENTS.md, ROADMAP.md, DEVELOPMENT_STATUS.md und die übrigen Dateien in `docs/` beschreiben den früheren Entwicklungsweg bis Phase 1B.
+Für die Bedienung maßgeblich sind [Bedienkonzept](docs/SPATIAL_INTERACTION_SPEC.md), [Produktkonzept](docs/CONCEPT.md), [Gestaltung](docs/DESIGN_GUIDELINES.md), [VR-Komfort](docs/VR_COMFORT.md) und [Dateisicherheit](docs/FILE_SAFETY.md). Die übrigen Dateien in `docs/` und das [Archiv](docs/archiv/) beschreiben den früheren Entwicklungsweg.
 
-## Linux (AppImage, ohne VR)
+## Linux im Einzelnen
 
 NeuroGrid läuft nativ auf Linux (x86_64, Wayland oder X11) am Bildschirm mit Maus und Tastatur. VR (OpenXR) ist unter Linux nicht enthalten.
 
-### Starten
-
-```bash
-chmod +x Release/NeuroGrid-x86_64.AppImage
-./Release/NeuroGrid-x86_64.AppImage
-```
+### Startmöglichkeiten
 
 Ohne FUSE (oder falls das Einhängen blockiert ist):
 
 ```bash
-./Release/NeuroGrid-x86_64.AppImage --appimage-extract-and-run
+./NeuroGrid-x86_64.AppImage --appimage-extract-and-run
 ```
 
 Optional lässt sich ein Startordner übergeben (relative Pfade beziehen sich auf das aktuelle Verzeichnis `$OWD`):
 
 ```bash
-./Release/NeuroGrid-x86_64.AppImage ~/Bilder
+./NeuroGrid-x86_64.AppImage ~/Bilder
 ```
 
 Ein zweiter Start ohne Startordner öffnet kein weiteres Fenster, sondern meldet sich im offenen Programm. Mit Startordner oder Option geht ein eigenes Fenster auf.
@@ -142,12 +166,6 @@ Diese Programme werden nicht ins AppImage gepackt. Fehlen sie, erscheint ein Hin
 
 ### Selbst bauen und packen
 
-Benötigt Unity **6000.7.1f1** (`LinuxStandaloneSupport`):
-
-```bash
-./tools/build.sh
-./tools/test.sh
-./tools/pack.sh
-```
+Die Befehle stehen unter [Entwickeln](#entwickeln). Unity braucht das Modul `LinuxStandaloneSupport`. Das AppImage liegt danach in `Release/`.
 
 Stand, Testzahlen und bekannte Einschränkungen stehen in [docs/LINUX_STAND.md](docs/LINUX_STAND.md).

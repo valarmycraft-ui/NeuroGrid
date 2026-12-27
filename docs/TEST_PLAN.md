@@ -13,7 +13,7 @@
 
 ### Abnahme im laufenden Unity-Editor
 
-Die automatisierten Aufrufe und Protokollpfade stehen im [Build-Leitfaden](BUILD_GUIDE.md). Der archivierte [Phase-0B-Bericht](test-results/phase-0b-editmode.xml) enthält 18 bestandene Tests. Im Rahmen von 0C zusätzlich die CLI-Verbindung, die erfolgreiche Kompilierung und die Live-Einstellungen für Windows x86-64, PC-URP, Produktname, Produktversion und SampleScene prüfen. Die folgenden Schritte sind die manuelle Alternative.
+Die automatisierten Aufrufe und Protokollpfade stehen im [Build-Leitfaden](archiv/BUILD_GUIDE.md). Der archivierte [Phase-0B-Bericht](test-results/phase-0b-editmode.xml) enthält 18 bestandene Tests. Im Rahmen von 0C zusätzlich die CLI-Verbindung, die erfolgreiche Kompilierung und die Live-Einstellungen für Windows x86-64, PC-URP, Produktname, Produktversion und SampleScene prüfen. Die folgenden Schritte sind die manuelle Alternative.
 
 1. Im bereits geöffneten Projekt `C:\Unity\NeuroGrid` die Editorversion 6000.0.62f1 prüfen. Falls Änderungen noch nicht sichtbar sind, `Assets > Refresh` wählen. Den Import und die Skriptkompilierung abwarten und die Console auf Compiler- und Assembly-Fehler prüfen.
 2. Unter `File > Build Profiles` das Windows-Profil und die x86-64-Architektur kontrollieren. In der Build-Szenenliste muss `Assets/Scenes/SampleScene.unity` aktiviert sein. Unter `Edit > Project Settings > Player` den Produktnamen `NeuroGrid` und die Version `0.0.1` kontrollieren. Für diese Prüfung genügt die Konfigurationsansicht.

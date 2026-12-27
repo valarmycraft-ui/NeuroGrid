@@ -1,7 +1,7 @@
 # Linux-Portierung – Stand
 
 Letzte Aktualisierung: 2026-12-27 (Nachprüfung)  
-Branch: `Linux-Port` (abgezweigt von `Claude-hats-fertig-gemacht`, Ausgangscommit `e2aa7ef`)
+Die Portierung entstand auf dem Branch `Linux-Port` und ist in `main` enthalten. Der Windows-Stand davor (`e2aa7ef`) trägt den Tag `windows-vor-linux`. Der ursprüngliche Auftrag liegt in [archiv/LINUX_AUFTRAG.md](archiv/LINUX_AUFTRAG.md).
 
 ## Aktueller Stand
 
@@ -55,9 +55,9 @@ Belege am fertigen Programm (alles in eigenen Testordnern):
 - Vorhandene Werkzeuge: `ffmpeg`, `ffprobe`, `pdftoppm`, `curl`, `wget`, `sha256sum`, `python3`, `xdg-open`, `spectacle`, `import`, `jq`, `file`, `stat`, `fusermount`, `fusermount3`
 - Schriften: `Liberation Sans`, `Noto Sans`, `DejaVu Sans`
 
-## Commits auf `Linux-Port`
+## Commits der Portierung
 
-- `113d671` – `AGENTS.md` durch Verweis auf `docs/LINUX_AUFTRAG.md` und `docs/LINUX_STAND.md` ersetzt
+- `113d671` – `AGENTS.md` durch Verweis auf `docs/LINUX_AUFTRAG.md` (heute `docs/archiv/LINUX_AUFTRAG.md`) und `docs/LINUX_STAND.md` ersetzt
 - `df21407` – `tools/build.sh`, `tools/test.sh` und `tools/pack.sh` (`appimagetool 1.9.1` und `type2-runtime 20251108` mit SHA-256 festgeschrieben)
 - `b494fc2` – `Core/Linux.Read.cs`, `Core/Linux.Write.cs`, `Core/Linux.Shell.cs`, `Core/Linux.Trash.cs`
 - `9523177` – Gesamte `Core/`-Logik auf Linux/Windows getrennt

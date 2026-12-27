@@ -2,6 +2,9 @@
 
 ## 0.2.0 · Entwicklung
 
+- NeuroGrid läuft nativ unter Linux (x86_64, ohne VR) und wird als AppImage weitergegeben: eigener Zugriff auf Dateien, freedesktop-Papierkorb, Vorschauen über `ffmpeg` und `pdftoppm`.
+- Die Tests der Dateilogik laufen auf Windows und Linux aus derselben Quelle.
+
 - `tools/pack.ps1` macht eine einzige Datei zum Weitergeben, mit eigenem Programmsymbol.
 - Unity sendet keine Statistik mehr über den Computer.
 - Erster Start ohne Brille: verständlicher Hinweis, passende Fenstergröße, Sprache wie in Windows, Einführung besser zu finden und zu lesen.
