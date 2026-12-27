@@ -285,7 +285,6 @@ namespace NeuroGrid.App {
       if (source != null) Object.Destroy(source.gameObject);
     }
   }
-}
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
   enum PlayerState { Off, Opening, Playing, Paused }
 

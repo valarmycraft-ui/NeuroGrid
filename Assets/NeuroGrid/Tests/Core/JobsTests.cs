@@ -483,7 +483,8 @@ namespace NeuroGrid.Tests {
 
     protected string At(params string[] names) => at.At(names);
     protected void Put(string name, string text = null) {
-      var p = name.StartsWith("/", StringComparison.Ordinal) ? name : At(name);
+      // The tests are shared with Windows and separate folders with a backslash.
+      var p = name.StartsWith("/", StringComparison.Ordinal) ? name : At(name.Split('\\'));
       Directory.CreateDirectory(Path.GetDirectoryName(p));
       File.WriteAllText(p, text ?? name);
     }
@@ -491,8 +492,15 @@ namespace NeuroGrid.Tests {
     protected string List(params string[] names) => string.Join(" ", Directory.GetFileSystemEntries(names.Length == 0 ? at.Path : At(names)).Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal));
     protected bool Is(params string[] names) => Linux.Exists(At(names));
     protected static bool IsLink(string path) => Linux.Look(path).IsLink;
-    protected static void Attach(string path, string name, string text) => Linux.TryWriteXattr(path, "user." + name, Encoding.UTF8.GetBytes(text));
-    protected static string Attached(string path, string name) => Linux.ReadXattr(path, "user." + name) is { } b ? Encoding.UTF8.GetString(b) : null;
+    /// <summary>A file with holes, which takes no time to make.</summary>
+    protected void PutLarge(string name, long size) {
+      using var file = new FileStream(At(name.Split('\\')), FileMode.CreateNew);
+      file.SetLength(size);
+    }
+    /// <summary>What Windows keeps in a stream is an extended attribute here.</summary>
+    static string Xattr(string name) => name.StartsWith("user.", StringComparison.Ordinal) ? name : "user." + name;
+    protected static void Attach(string path, string name, string text) => Assert.IsTrue(Linux.TryWriteXattr(path, Xattr(name), Encoding.UTF8.GetBytes(text)), "attached");
+    protected static string Attached(string path, string name) => Linux.ReadXattr(path, Xattr(name)) is { } b ? Encoding.UTF8.GetString(b) : null;
 
     internal Jobs Make(JobTools tools = null) {
       tools ??= new JobTools();
