@@ -7,7 +7,10 @@ using NeuroGrid.Core;
 using NUnit.Framework;
 
 namespace NeuroGrid.Tests {
-  /// <summary>A folder of its own for the tests of reading and writing. On Linux, always under ~/.cache/neurogrid-test-* (never /tmp).</summary>
+  /// <summary>
+  /// A folder of its own for the tests of reading, and what they do to it. Paths may be longer than usual. On Linux also for the tests of writing, and always under
+  /// ~/.cache/neurogrid-test-* (never /tmp).
+  /// </summary>
   sealed class TestFolder : IDisposable {
     public readonly string Path;
 #if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
@@ -81,6 +84,7 @@ namespace NeuroGrid.Tests {
 #endif
     }
 
+    /// <summary>Also for names that .NET would change.</summary>
     public string File(string name, string text = "") {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var path = Path + "\\" + name;
@@ -100,12 +104,14 @@ namespace NeuroGrid.Tests {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     public void Junction(string link, string target) => Run("cmd.exe", $"/d /c mklink /J \"{link}\" \"{target}\"");
 
+    /// <summary>The same folder as if it were on a network share. Skips the test where Windows does not allow that.</summary>
     public string Shared() {
       var path = $@"\\localhost\{Path[0]}$" + Path.Substring(2);
       if (!Directory.Exists(path)) Assert.Ignore("Hier gibt es keine Verwaltungsfreigabe");
       return path;
     }
 
+    /// <summary>Takes away everyone's right to see what is in a folder, or gives it back.</summary>
     public void Lock(string folder, bool locked) => Run("icacls.exe", $"\"{folder}\" " + (locked ? "/deny *S-1-1-0:(RD)" : "/remove:d *S-1-1-0"));
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
     public void Junction(string link, string target) => Linux.CreateSymlink(link, target);
@@ -115,6 +121,7 @@ namespace NeuroGrid.Tests {
       return null;
     }
 
+    /// <summary>Takes away everyone's right to see what is in a folder, or gives it back.</summary>
     public void Lock(string folder, bool locked) => Linux.SetMode(folder, locked ? (ushort)0 : (ushort)0x1ED /* 0755 */);
 #endif
 
@@ -128,6 +135,7 @@ namespace NeuroGrid.Tests {
       for (var end = Stopwatch.StartNew(); !done(); Thread.Sleep(5)) if (end.ElapsedMilliseconds > limit) Assert.Fail(what);
     }
 
+    /// <summary>The trouble a task ends with.</summary>
     public static Trouble Fails(System.Threading.Tasks.Task task) {
       try {
         Assert.IsTrue(task.Wait(10_000), "takes too long");
@@ -159,6 +167,7 @@ namespace NeuroGrid.Tests {
     }
 
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    // By hand, because links must not be followed and names may be long or strange.
     static void Remove(string folder) {
       Listing listing;
       try {

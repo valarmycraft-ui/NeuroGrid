@@ -21,13 +21,15 @@ namespace NeuroGrid.Core {
     internal static Func<string, bool> TestDisableTrash;
 
     const int PatienceMs = 1500;
+    /// <summary>The capacity of a bin that takes things of any size, so that they need not be measured.</summary>
+    internal const long NoLimit = long.MaxValue / 2;
 
     sealed class FreedesktopBin : IBin {
       public long Capacity(string root) {
         if (TestDisableTrash != null && TestDisableTrash(root)) return 0;
         if (Linux.IsRootUser) return 0;
         // Things only get another path on the same drive, which needs no space. So a file goes into the trash even if it is larger than what is still free.
-        return FindOrPrepareTrash(root, false, out _, out _) == null ? 0 : long.MaxValue / 2;
+        return FindOrPrepareTrash(root, false, out _, out _) == null ? 0 : NoLimit;
       }
 
       public void Trash(IReadOnlyList<string> paths, Func<string, Fail> check, Func<bool> cancelled, Action<string, RecycledItem, Fail> done) {
@@ -209,6 +211,7 @@ namespace NeuroGrid.Core {
             Deleted = deletedAt.ToUniversalTime(),
             Data = dataPath,
             Info = infoPath,
+            Mount = MountPointOf(filesDir),
           };
         } catch (Fail fail) {
           // Always clean up our own .trashinfo if move failed!
@@ -221,6 +224,15 @@ namespace NeuroGrid.Core {
         }
       }
       throw new Fail(Trouble.Conflict, () => L.T("Es gibt im Papierkorb schon zu viele Einträge mit diesem Namen", "There are already too many entries with this name in the recycle bin"));
+    }
+
+    /// <summary>Null if that cannot be told: the thing is in the bin already then.</summary>
+    static string MountPointOf(string path) {
+      try {
+        return Linux.MountOver(path)?.MountPoint;
+      } catch (Fail) {
+        return null;
+      }
     }
 
     /// <summary>A name may have 255 bytes, but the one of its description is longer. So it gets shorter in the trash; the description knows the real one.</summary>
@@ -239,7 +251,7 @@ namespace NeuroGrid.Core {
 
     static void TryUnlinkInfo(string infoPath) {
       try {
-        Linux.Delete(infoPath, f => !f.IsFolder && !f.IsLink);
+        Linux.Delete(infoPath, f => !f.IsFolder && !f.IsLink, true);
       } catch (Fail) { }
     }
 

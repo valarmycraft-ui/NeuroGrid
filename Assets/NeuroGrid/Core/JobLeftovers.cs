@@ -19,7 +19,8 @@ namespace NeuroGrid.Core {
 
   /// <summary>
   /// Remembers which copies are being made at the moment, and writes down in which folders. What is still written there at the next start was left behind.
-  /// Every program that runs has a file of its own and keeps it open (and locked with flock on Linux), so another one can tell whether it is still at work.
+  /// Every program that runs has a file of its own and keeps it open, so another one can tell whether it is still at work.
+  /// On Linux, an open file keeps nobody out, so it is also locked with flock.
   /// </summary>
   sealed class TempNotes : IDisposable {
     const string Start = "unfinished-", End = ".txt";
@@ -27,6 +28,13 @@ namespace NeuroGrid.Core {
     static readonly object gate = new object();
     /// <summary>In the whole program.</summary>
     static readonly HashSet<string> making = new HashSet<string>(Paths.Comparer);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    /// <summary>
+    /// All names of this run begin with it. As long as it runs, Windows knows a thing by that name as well, so that another NeuroGrid can tell that somebody is at work.
+    /// </summary>
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>All names of this run begin with it, and so do its notes, so that another NeuroGrid can tell from their lock that somebody is at work.</summary>
+#endif
     internal static readonly string Program = NewId(6);
 
     readonly string home;
@@ -44,9 +52,12 @@ namespace NeuroGrid.Core {
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
     /// <summary>Where running programs and pending deletions are noted. Tests take it back before they remove that folder, or the next deletion would create it again.</summary>
     internal static string notesHome;
-    static FileStream delFile;
-    static readonly List<(string From, string Temp)> pendingDeletes = new List<(string, string)>();
-    static int delLockFd = -1;
+    /// <summary>What is about to be deleted and has another name for that moment.</summary>
+    static readonly HashSet<(string From, string Temp)> pendingDeletes = new HashSet<(string, string)>();
+    /// <summary>The file for that, which is locked. It stays open as long as somebody holds it, and only grows until nothing is pending.</summary>
+    static int delFd = -1, holders;
+    static string delPath;
+    static long delLength;
 #endif
 
     /// <summary>`home` is the folder for the notes. Without one, nothing is written.</summary>
@@ -137,49 +148,101 @@ namespace NeuroGrid.Core {
       return fd;
     }
 
-    /// <summary>Records a pending safe-delete rename on disk before renaming, so SIGKILL recovery restores the original name.</summary>
-    internal static void RecordPendingDelete(string from, string temp) {
-      lock (gate) {
-        pendingDeletes.Add((from, temp));
-        WritePendingDeletes();
-      }
-    }
-
-    internal static void ClearPendingDelete(string from, string temp) {
-      lock (gate) {
-        pendingDeletes.RemoveAll(p => p.From == from && p.Temp == temp);
-        WritePendingDeletes();
-      }
-    }
-
-    static void WritePendingDeletes() {
+    /// <summary>
+    /// Records pending safe-delete renames on disk before renaming, so SIGKILL recovery restores the original names. Throws if that does not work: then nothing may
+    /// be renamed. Without `certain`, for things that are no loss, it is only tried, and nobody waits until the drive has it.
+    /// </summary>
+    internal static void RecordPendingDeletes(List<(string From, string Temp)> all, bool certain) {
       var home = notesHome;
       if (string.IsNullOrEmpty(home)) return;
-      try {
-        if (delFile == null) {
-          if (pendingDeletes.Count == 0) return;
-          Directory.CreateDirectory(home);
-          var path = Path.Combine(home, DelStart + Program + "-" + NewId(6) + End);
-          delLockFd = TryAcquireLock(path);
-          if (delLockFd < 0) return;
-          delFile = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
+      lock (gate) {
+        try {
+          // Empty lines do not count. With one in front, whatever half a line an error has left there ends.
+          var text = new StringBuilder("\n");
+          var mounts = new Dictionary<string, string>();
+          foreach (var (from, temp) in all) {
+            var folder = Paths.Parent(temp) ?? "/";
+            if (!mounts.TryGetValue(folder, out var mount)) mounts[folder] = mount = Linux.MountOver(folder).MountPoint;
+            text.Append(EscapeLine(from)).Append('\t').Append(EscapeLine(temp)).Append('\t').Append(EscapeLine(mount)).Append('\n');
+          }
+          if (delFd < 0) OpenDeletes(home);
+          var bytes = Encoding.UTF8.GetBytes(text.ToString());
+          Linux.WriteAt(delFd, bytes, delLength, certain);
+          delLength += bytes.Length;
+          foreach (var one in all) pendingDeletes.Add(one);
+        } catch (Exception error) {
+          CloseDeletes();
+          if (!certain) return;
+          throw new Fail(error is Fail fail ? fail.Kind : Trouble.Other, () => L.T("NeuroGrid kann sich gerade nicht notieren, was es löscht, etwa weil der Platz in deinem Benutzerordner nicht reicht. Es bleibt da", "NeuroGrid cannot note at the moment what it deletes, perhaps because there is not enough space in your home folder. It stays"));
+        }
+      }
+    }
+
+    /// <summary>Call this with the lock.</summary>
+    static void OpenDeletes(string home) {
+      Directory.CreateDirectory(home);
+      for (var i = 0; i < 3; i++) {
+        var path = Path.Combine(home, DelStart + Program + "-" + NewId(6) + End);
+        var fd = TryAcquireLock(path);
+        if (fd < 0) continue;
+        // Another program that starts just now may have taken the empty file for an old one before it was locked.
+        if (File.Exists(path)) {
+          (delFd, delPath, delLength) = (fd, path, 0);
           Linux.FlushDir(home);
+          return;
         }
-        var lines = new List<string>(pendingDeletes.Count);
-        foreach (var (from, temp) in pendingDeletes) lines.Add(EscapeLine(from) + "\t" + EscapeLine(temp));
-        var bytes = Encoding.UTF8.GetBytes(string.Join("\n", lines));
-        delFile.Position = 0;
-        delFile.Write(bytes, 0, bytes.Length);
-        delFile.SetLength(bytes.Length);
-        delFile.Flush(true);
-        if (pendingDeletes.Count == 0) {
-          var name = delFile.Name;
-          delFile.Dispose();
-          delFile = null;
-          if (delLockFd >= 0) { Linux.close(delLockFd); delLockFd = -1; }
-          Delete(name);
+        Linux.close(fd);
+      }
+      throw new IOException();
+    }
+
+    /// <summary>It is gone, or has its old name again.</summary>
+    internal static void ClearPendingDelete(string from, string temp) {
+      lock (gate) {
+        if (!pendingDeletes.Remove((from, temp)) || pendingDeletes.Count > 0) return;
+        // Need not reach the drive at once: it does no harm if something is still noted that has no such name any more.
+        if (Linux.Cut(delFd)) delLength = 0;
+        CloseDeletes();
+      }
+    }
+
+    /// <summary>For many deletions in a row: the file for their notes is made only once. Dispose it after them.</summary>
+    internal static IDisposable HoldDeletes() {
+      lock (gate) holders++;
+      return new Hold();
+    }
+
+    sealed class Hold : IDisposable {
+      bool isOver;
+      public void Dispose() {
+        lock (gate) {
+          if (isOver) return;
+          isOver = true;
+          holders--;
+          CloseDeletes();
         }
-      } catch { }
+      }
+    }
+
+    /// <summary>Unless somebody still needs it. Call this with the lock.</summary>
+    static void CloseDeletes() {
+      if (delFd < 0 || holders > 0 || pendingDeletes.Count > 0) return;
+      // Before the lock goes, or another program could begin to read it.
+      Delete(delPath);
+      Linux.close(delFd);
+      delFd = -1;
+    }
+
+    /// <summary>Whether what is gone at a path is really gone, and not only its drive. `mount` is where that was mounted, null in notes of older versions.</summary>
+    static bool IsDriveThere(string folder, string mount) => mount != null ? Linux.IsMountPoint(mount, true) : Linux.Exists(folder);
+
+    /// <summary>Null if it cannot be told at the moment.</summary>
+    static string MountPointOf(string folder) {
+      try {
+        return Linux.MountOver(folder)?.MountPoint;
+      } catch (Fail) {
+        return null;
+      }
     }
 #endif
 
@@ -231,7 +294,7 @@ namespace NeuroGrid.Core {
         var bytes = Encoding.UTF8.GetBytes(string.Join("\n", folders));
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
         var escaped = new List<string>(folders.Count);
-        foreach (var f in folders) escaped.Add(EscapeLine(f));
+        foreach (var folder in folders) escaped.Add(EscapeLine(folder) + (MountPointOf(folder) is { } mount ? "\t" + EscapeLine(mount) : ""));
         var bytes = Encoding.UTF8.GetBytes(string.Join("\n", escaped));
 #endif
         file.Position = 0;
@@ -240,6 +303,7 @@ namespace NeuroGrid.Core {
         file.Flush(folders.Count > 0);
         written = folders;
       } catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) {
+        // Copying goes on without notes. A copy that was left behind can still be seen in its folder.
       }
     }
 
@@ -260,7 +324,10 @@ namespace NeuroGrid.Core {
       } catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { }
     }
 
-    /// <summary>What earlier runs have left behind. On Linux, also restores pending safe-delete renames from crashed runs.</summary>
+    /// <summary>
+    /// What earlier runs have left behind. Blocks. Drops notes about folders where nothing is left; those that cannot be reached now are asked again the next time.
+    /// On Linux, also restores pending safe-delete renames from crashed runs.
+    /// </summary>
     public static List<Leftover> Find(string home) {
       var found = new List<Leftover>();
       if (home == null || !Directory.Exists(home)) return found;
@@ -269,8 +336,12 @@ namespace NeuroGrid.Core {
 #endif
       var busy = new HashSet<string>(Paths.Comparer);
       var notes = new List<(string Path, string[] Folders)>();
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      var mounts = new Dictionary<string, string>();
+#endif
       foreach (var path in Directory.GetFiles(home, Start + "*" + End)) {
         try {
+          // Whoever has written it still has it open, or is gone.
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           var isAlive = false;
           try {
@@ -285,7 +356,11 @@ namespace NeuroGrid.Core {
           string[] rawLines;
           using (var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) rawLines = reader.ReadToEnd().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
           var folders = new string[rawLines.Length];
-          for (var i = 0; i < rawLines.Length; i++) folders[i] = UnescapeLine(rawLines[i]);
+          for (var i = 0; i < rawLines.Length; i++) {
+            var fields = rawLines[i].Split('\t');
+            folders[i] = UnescapeLine(fields[0]);
+            if (fields.Length > 1) mounts[folders[i]] = UnescapeLine(fields[1]);
+          }
 #endif
           if (isAlive) busy.UnionWith(folders);
           else notes.Add((path, folders));
@@ -307,10 +382,20 @@ namespace NeuroGrid.Core {
               var entry = reader.Entry(Paths.Join(folder, ""));
               if (seen.Add(entry.Path)) found.Add(new Leftover { Path = entry.Path, IsFolder = entry.IsFolder, Size = entry.IsFolder ? -1 : entry.Size, Created = entry.Created });
             }
+            // A drive that is not plugged in may still have it.
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
             if (reader.Error != 0 && !(Win32.Kind(reader.Error) == Trouble.NotFound && Win32.GetFileAttributesW(Paths.Raw(Paths.RootOf(folder))) != Win32.NoAttributes)) isDone = false;
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-            if (reader.Error != 0 && !(Linux.Kind(reader.Error) == Trouble.NotFound && Linux.Exists(Paths.RootOf(folder)))) isDone = false;
+            if (reader.Error != 0 && Linux.Kind(reader.Error) != Trouble.NotFound) isDone = false;
+            else {
+              // The folder where it is mounted can exist without it, and be empty.
+              mounts.TryGetValue(folder, out var mount);
+              try {
+                if ((reader.Error != 0 || mount != null) && !IsDriveThere(Paths.Parent(folder) ?? "/", mount)) isDone = false;
+              } catch (Fail) {
+                isDone = false;
+              }
+            }
 #endif
           }
           if (isDone) Delete(path);
@@ -330,18 +415,18 @@ namespace NeuroGrid.Core {
           var lines = File.ReadAllText(path, Encoding.UTF8).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
           var allDone = true;
           foreach (var line in lines) {
-            var tab = line.IndexOf('\t');
-            if (tab < 0) { allDone = false; continue; }
-            var from = UnescapeLine(line.Substring(0, tab));
-            var temp = UnescapeLine(line.Substring(tab + 1));
+            // Half a line of a note that was never finished, so nothing was renamed after it.
+            if (line.IndexOf('\t') < 0) continue;
+            var fields = line.Split('\t');
+            string from = UnescapeLine(fields[0]), temp = UnescapeLine(fields[1]), mount = fields.Length > 2 ? UnescapeLine(fields[2]) : null;
             try {
               if (!Linux.Exists(temp)) {
-                // Keep the recovery entry if the volume holding `temp` is currently unmounted or unreachable.
-                var root = Paths.RootOf(temp);
-                if (!Linux.IsMountPoint(root, true)) allDone = false;
+                // Keep the recovery entry if the volume holding `temp` is currently unmounted or unreachable. Its folder has to be there as well.
+                var folder = Paths.Parent(temp) ?? "/";
+                if (!Linux.Exists(folder) || !IsDriveThere(folder, mount)) allDone = false;
                 continue;
               }
-              Linux.Move(temp, from);
+              Linux.TakeBackDelete(from, temp);
             } catch (Fail) {
               allDone = false;
             }

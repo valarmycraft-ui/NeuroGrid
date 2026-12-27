@@ -106,7 +106,7 @@ namespace NeuroGrid.Core {
       return list;
     }
 
-    /// <summary>Whether opening it may run a program or change something, so that the user has to confirm first.</summary>
+    /// <summary>Whether opening it may run a program or change something, so that the user has to confirm first. Quick. Does not touch the file on Windows; Linux has to look at its rights and its first bytes.</summary>
     public static bool IsRisky(string path) {
       var extension = Kinds.Extension(Paths.Name(path));
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN

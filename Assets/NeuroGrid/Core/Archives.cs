@@ -223,7 +223,13 @@ namespace NeuroGrid.Core {
     static Fail FindTrap(List<ArchiveEntry> entries, long bytes, long length) {
       foreach (var entry in entries) {
         var path = entry.Path;
-        if (path.StartsWith("/", StringComparison.Ordinal) || path.Length > 1 && path[1] == ':' || Array.IndexOf(path.Split('/'), "..") >= 0) {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+        var isDrive = path.Length > 1 && path[1] == ':';
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        // A colon is a letter like any other here.
+        const bool isDrive = false;
+#endif
+        if (path.StartsWith("/", StringComparison.Ordinal) || isDrive || Array.IndexOf(path.Split('/'), "..") >= 0) {
           return new Fail(Trouble.Invalid, () => L.T($"darin will „{path}“ an einen anderen Ort als den neuen Ordner. So etwas entpackt NeuroGrid nicht", $"“{path}” in it wants to get to another place than the new folder. NeuroGrid does not unpack such things"));
         }
       }
@@ -382,7 +388,7 @@ namespace NeuroGrid.Core {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           Win32.Patiently(() => Win32.Delete(path, facts => !facts.IsFolder && !facts.IsLink));
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-          Linux.Patiently(() => Linux.Delete(path, facts => !facts.IsFolder && !facts.IsLink));
+          Linux.Patiently(() => Linux.Delete(path, facts => !facts.IsFolder && !facts.IsLink, true));
 #endif
         }
         throw;

@@ -104,6 +104,10 @@ namespace NeuroGrid.Core {
       return a.Known && a.Equals(b);
     }
 
+    /// <summary>
+    /// Makes sure that something can go into the recycle bin, apart from its size. Returns its real path. The part of Windows that deletes would leave out a dot
+    /// or space at the end, and take something else that has the name without it. `volumes` as for VolumeRoot.
+    /// </summary>
     public static string Trashable(string path, Dictionary<string, string> volumes) {
       var real = Touchable(path);
       if (Win32.IsNetwork(VolumeRoot(real, volumes))) throw new Fail(Trouble.Other, () => L.T("Netzlaufwerke haben keinen Papierkorb, und endgültig löscht NeuroGrid nichts", "network drives have no recycle bin, and NeuroGrid deletes nothing for good"));
@@ -169,8 +173,14 @@ namespace NeuroGrid.Core {
 
     static bool IsIn(string path, string folder) => Paths.Same(path, folder) || Paths.IsInside(path, folder);
 
+    /// <summary>Also what a protected folder is in: it would go along with that.</summary>
+    internal static bool IsKept(HashSet<string> kept, string path) {
+      foreach (var folder in kept) if (IsIn(folder, path)) return true;
+      return false;
+    }
+
     static bool IsProtected(string path) {
-      if (ProtectedExact.Contains(path)) return true;
+      if (IsKept(ProtectedExact, path)) return true;
       if (Linux.IsMountPoint(path, true)) return true;
       return false;
     }
@@ -248,6 +258,7 @@ namespace NeuroGrid.Core {
       return a.Known && a.Equals(b);
     }
 
+    /// <summary>Makes sure that something can go into the recycle bin. Returns its real path. Here the bin takes everything as it is.</summary>
     public static string Trashable(string path, Dictionary<string, string> volumes) => Touchable(path);
 
     public static Fail NoBin(string root) => new Fail(Trouble.Other, () => L.T($"Für {Paths.TrimRoot(root)} gibt es keinen Papierkorb, und endgültig löscht NeuroGrid nichts", $"There is no recycle bin for {Paths.TrimRoot(root)}, and NeuroGrid deletes nothing for good"));

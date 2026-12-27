@@ -21,6 +21,10 @@ namespace NeuroGrid.Core {
     public string Data;
     /// <summary>File of Windows that describes it.</summary>
     internal string Info;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>Where the drive with the bin was mounted when this was deleted, null if unknown.</summary>
+    internal string Mount;
+#endif
   }
 
   /// <summary>A recycle bin. Tests use one of their own.</summary>

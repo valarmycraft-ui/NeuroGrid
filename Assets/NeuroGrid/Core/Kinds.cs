@@ -24,10 +24,13 @@ namespace NeuroGrid.Core {
     /// <summary>For the name of a file.</summary>
     public static FileKind Of(string name) => kinds.TryGetValue(Extension(name), out var kind) ? kind : FileKind.Other;
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    /// <summary>What Windows goes by, without the dot. "" if there is none. Windows ignores dots and spaces at the end, so "a.exe." is a program, too.</summary>
+#else
     /// <summary>Extension without the dot, or "" if there is none.</summary>
+#endif
     public static string Extension(string name) {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
-      // Windows ignores dots and spaces at the end, so "a.exe." is a program, too.
       name = name.TrimEnd('.', ' ');
       return name.Substring(name.LastIndexOf('.') + 1) is string extension && extension.Length < name.Length && extension.IndexOf('\\') < 0 ? extension : "";
 #else

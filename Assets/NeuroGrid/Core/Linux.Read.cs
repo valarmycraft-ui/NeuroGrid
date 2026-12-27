@@ -495,19 +495,23 @@ namespace NeuroGrid.Core {
     /// <summary>For tests: replaces /proc/self/mountinfo with a controlled mount table. Null restores real mountinfo.</summary>
     internal static Func<List<MountEntry>> TestMounts;
 
-    internal static List<MountEntry> ReadMounts(bool fresh = false) {
-      if (TestMounts != null) {
-        var injected = TestMounts();
-        UpdateCache(injected);
-        return injected;
-      }
+    /// <summary>
+    /// If the table cannot be read, what was read last is good enough to show something. `certain` is for decisions about data: it throws then, because
+    /// an empty table would say that nothing is mounted anywhere.
+    /// </summary>
+    internal static List<MountEntry> ReadMounts(bool fresh = false, bool certain = false) {
       var now = Disk.Now;
-      if (!fresh) {
+      if (!fresh && TestMounts == null) {
         lock (mountLock) {
           if (cachedMounts != null && now - cachedMountsAt < MountCacheMs) return cachedMounts;
         }
       }
-      var list = ParseMountInfo(TryReadProcMountInfo());
+      var list = TestMounts != null ? TestMounts() : ParseMountInfo(TryReadProcMountInfo());
+      // Something is always mounted at the top.
+      if (!list.Exists(m => m.MountPoint == "/")) {
+        if (certain) throw new Fail(Trouble.Other, () => L.T("Linux sagt gerade nicht, was eingehängt ist. Versuch es gleich noch einmal", "Linux does not say what is mounted at the moment. Try again in a moment"));
+        lock (mountLock) return cachedMounts ?? list;
+      }
       UpdateCache(list);
       return list;
     }
@@ -642,9 +646,9 @@ namespace NeuroGrid.Core {
       return path.Length > dir.Length && path[dir.Length] == '/' && path.StartsWith(dir, StringComparison.Ordinal);
     }
 
-    /// <summary>Real mount entry for a path (deepest mountpoint, including Btrfs subvolumes).</summary>
+    /// <summary>Real mount entry for a path (deepest mountpoint, including Btrfs subvolumes). With `fresh`, it throws rather than guess.</summary>
     internal static MountEntry MountOf(string path, bool fresh = false) {
-      var mounts = ReadMounts(fresh);
+      var mounts = ReadMounts(fresh, fresh);
       MountEntry best = null;
       foreach (var m in mounts) {
         if (!IsSameOrInside(path, m.MountPoint)) continue;
@@ -653,9 +657,9 @@ namespace NeuroGrid.Core {
       return best;
     }
 
-    /// <summary>Checks freshly parsed mountinfo to see whether any mount point lies strictly inside folder.</summary>
+    /// <summary>Checks freshly parsed mountinfo to see whether any mount point lies strictly inside folder. Throws if it cannot be read.</summary>
     public static bool HasMountInside(string folder, bool fresh = true) {
-      var mounts = ReadMounts(fresh);
+      var mounts = ReadMounts(fresh, fresh);
       foreach (var m in mounts) {
         if (m.MountPoint == folder) continue;
         if (IsSameOrInside(m.MountPoint, folder)) return true;
@@ -665,7 +669,7 @@ namespace NeuroGrid.Core {
 
     public static bool IsMountPoint(string path, bool fresh = false) {
       if (path == "/") return true;
-      var mounts = ReadMounts(fresh);
+      var mounts = ReadMounts(fresh, fresh);
       foreach (var m in mounts) if (m.MountPoint == path) return true;
       return false;
     }

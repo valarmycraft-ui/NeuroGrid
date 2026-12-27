@@ -183,6 +183,14 @@ namespace NeuroGrid.Core {
       }
     }
 
+    /// <summary>What is mounted where a folder is or was, even if it is gone by now. Throws if that cannot be told.</summary>
+    internal static MountEntry MountOver(string folder) {
+      var above = folder;
+      // Not Paths.Parent: that ends at a gate.
+      while (above != "/" && StatxAt(AT_FDCWD, above, 0, out _) != 0) above = above.LastIndexOf('/') is var end && end > 0 ? above.Substring(0, end) : "/";
+      return MountOf(RealPath(above).TrimEnd('/') + folder.Substring(above == "/" ? 0 : above.Length), true);
+    }
+
     public static string TrueName(string path) => Paths.Name(path);
 
     public static string VolumeRoot(string path) => MountOf(path, false)?.MountPoint ?? "/";
@@ -279,6 +287,62 @@ namespace NeuroGrid.Core {
     }
 
     static int ENOTSUP() => EOPNOTSUPP;
+
+    const string AccessList = "system.posix_acl_access", DefaultList = "system.posix_acl_default";
+
+    /// <summary>
+    /// The rights for a copy that cannot keep its list of who may do what. With such a list, the bits of the group are only the most that anybody in it gets, so taking
+    /// them over could let the group in for the first time. Neither may somebody get in whom the list keeps out.
+    /// </summary>
+    internal static uint ModeWithoutList(uint mode, byte[] list) {
+      // A version, then for each line what it is about, the rights and who.
+      const int owningGroup = 4, mask = 0x10, user = 2, group = 8;
+      uint most = 7, own = mode >> 3 & 7, others = mode & 7;
+      for (var at = 4; at + 8 <= list.Length; at += 8) if (BitConverter.ToUInt16(list, at) == mask) most = BitConverter.ToUInt16(list, at + 2) & 7u;
+      for (var at = 4; at + 8 <= list.Length; at += 8) {
+        var kind = BitConverter.ToUInt16(list, at);
+        var rights = BitConverter.ToUInt16(list, at + 2) & most;
+        if (kind == owningGroup) own &= rights;
+        else if (kind == user || kind == group) (own, others) = (own & rights, others & rights);
+      }
+      return mode & 0x1C0 | own << 3 | others;
+    }
+
+    static bool IsNoList(int error) => error == ENODATA || error == EOPNOTSUPP || error == ENOSYS;
+    static bool CannotKeepList(int error) => error == EOPNOTSUPP || error == ENOSYS || error == EPERM || error == EINVAL;
+
+    static byte[] ReadXattr(int fd, string name) {
+      fixed (byte* n = ToBytesZ(name)) {
+        // Hardly any file has one.
+        if (fgetxattr(fd, n, null, 0) < 0) return IsNoList(Errno) ? null : throw Core.Fail.Of(Errno);
+        var buf = new byte[XATTR_SIZE_MAX];
+        long got;
+        fixed (byte* b = buf) got = fgetxattr(fd, n, b, (nuint)buf.Length);
+        if (got < 0) return IsNoList(Errno) ? null : throw Core.Fail.Of(Errno);
+        Array.Resize(ref buf, (int)got);
+        return buf;
+      }
+    }
+
+    /// <summary>Whether a list says more than the rights alone.</summary>
+    public static bool HasAccessList(string path) => ReadXattr(path, AccessList) != null;
+
+    /// <summary>Gives a copied folder the rights of its original, and the lists of who may do what, also for new things in it. Returns the rights it has then.</summary>
+    public static ushort CopyRights(string from, string to, ushort mode) {
+      EnsureWriteAllowed(to);
+      var list = ReadXattr(from, AccessList);
+      var narrow = list == null ? mode & 0x1FFu : ModeWithoutList(mode & 0x1FFu, list);
+      SetMode(to, (ushort)narrow);
+      if (list != null && !WriteList(to, AccessList, list)) return (ushort)narrow;
+      if (ReadXattr(from, DefaultList) is { } later) WriteList(to, DefaultList, later);
+      return (ushort)(mode & 0x1FF);
+    }
+
+    /// <summary>False if the drive does not know such lists.</summary>
+    static bool WriteList(string path, string name, byte[] list) {
+      fixed (byte* p = ToBytesZ(path)) fixed (byte* n = ToBytesZ(name)) fixed (byte* l = list) if (lsetxattr(p, n, l, (nuint)list.Length, 0) == 0) return true;
+      return CannotKeepList(Errno) ? false : throw Core.Fail.Of(Errno);
+    }
 
     public static byte[] ReadXattr(string path, string name) {
       var pBytes = ToBytesZ(path);
@@ -469,9 +533,16 @@ namespace NeuroGrid.Core {
         times[0] = new Timespec { Sec = openStx.Atime.Sec, Nsec = openStx.Atime.Nsec };
         times[1] = new Timespec { Sec = openStx.Mtime.Sec, Nsec = openStx.Mtime.Nsec };
         futimens(dstFd, times);
-        if (fchmod(dstFd, mode) != 0 && !fatLike) {
+        // First without the list of who may do what, if there is one: nobody gets in who is not meant to, not even if the drive cannot keep it.
+        var list = ReadXattr(srcFd, AccessList);
+        if (fchmod(dstFd, list == null ? mode : ModeWithoutList(mode, list)) != 0 && !fatLike) {
           var err = Errno;
           if (err != EPERM && err != EOPNOTSUPP && err != EINVAL) throw Core.Fail.Of(err);
+        }
+        if (list != null) {
+          fixed (byte* n = ToBytesZ(AccessList)) fixed (byte* l = list) {
+            if (fsetxattr(dstFd, n, l, (nuint)list.Length, 0) != 0 && !CannotKeepList(Errno)) throw Core.Fail.Of(Errno);
+          }
         }
 
         if (fsync(dstFd) != 0) {
@@ -570,6 +641,21 @@ namespace NeuroGrid.Core {
       if (ftruncate(dstFd, total) != 0) throw Core.Fail.Of(Errno);
       return offset;
     }
+
+    /// <summary>All of it, and with `certain` until the drive has it.</summary>
+    internal static void WriteAt(int fd, byte[] bytes, long position, bool certain) {
+      fixed (byte* b = bytes) {
+        for (long done = 0; done < bytes.Length;) {
+          var n = pwrite(fd, b + done, (nuint)(bytes.Length - done), position + done);
+          if (n < 0 && Errno != EINTR) throw Core.Fail.Of(Errno);
+          if (n > 0) done += n;
+        }
+      }
+      if (certain && fsync(fd) != 0) throw Core.Fail.Of(Errno);
+    }
+
+    /// <summary>Empties a file. False if that does not work.</summary>
+    internal static bool Cut(int fd) => ftruncate(fd, 0) == 0;
 
     public static void Flush(string path) {
       var bytes = ToBytesZ(path);
@@ -748,8 +834,10 @@ namespace NeuroGrid.Core {
       name.StartsWith(DelTempPrefix.AsSpan(), StringComparison.Ordinal) &&
       name.EndsWith(DelTempSuffix.AsSpan(), StringComparison.Ordinal);
 
-    /// <summary>Checks whether any readable process in /proc/*/fd has the file (by dev+ino) open for writing.</summary>
-    static bool IsOpenForWriteElsewhere(ulong dev, ulong ino) {
+    /// <summary>Which of some files (by dev and ino) any readable process in /proc/*/fd has open for writing.</summary>
+    static HashSet<(ulong Dev, ulong Ino)> OpenForWriting(HashSet<(ulong Dev, ulong Ino)> files) {
+      var open = new HashSet<(ulong, ulong)>();
+      if (files.Count == 0) return open;
       try {
         var myPid = System.Diagnostics.Process.GetCurrentProcess().Id.ToString();
         foreach (var procDir in Directory.EnumerateDirectories("/proc")) {
@@ -765,7 +853,8 @@ namespace NeuroGrid.Core {
           foreach (var fdPath in fds) {
             try {
               if (StatxAt(AT_FDCWD, fdPath, 0, out var stx) != 0) continue;
-              if (MakeDev(stx.DevMajor, stx.DevMinor) != dev || stx.Ino != ino) continue;
+              var file = (MakeDev(stx.DevMajor, stx.DevMinor), stx.Ino);
+              if (!files.Contains(file)) continue;
               var fdInfoPath = Path.Combine(procDir, "fdinfo", Path.GetFileName(fdPath));
               var info = File.ReadAllText(fdInfoPath);
               foreach (var line in info.Split('\n')) {
@@ -773,112 +862,233 @@ namespace NeuroGrid.Core {
                 var octalStr = line.Substring(6).Trim();
                 var flags = Convert.ToInt32(octalStr, 8);
                 var acc = flags & 3; // O_ACCMODE: 0=RDONLY, 1=WRONLY, 2=RDWR
-                if (acc == 1 || acc == 2) return true;
+                if (acc == 1 || acc == 2) open.Add(file);
               }
             } catch { }
           }
         }
       } catch { }
-      return false;
+      return open;
+    }
+
+    /// <summary>A file or link that is about to be removed for good. See Delete.</summary>
+    public sealed class Doomed {
+      public readonly string Path;
+      /// <summary>Asked at the very end, with where it can be read then. It stays unless this agrees.</summary>
+      public readonly Func<FileFacts, string, bool> Still;
+      /// <summary>Whether it is gone. If not, Error says what went wrong, or null if Still was against it or something else was there.</summary>
+      public bool Gone;
+      public Exception Error;
+
+      internal readonly string Name, Temp;
+      internal readonly byte[] NameZ, TempZ;
+      internal int Folder = -1;
+      internal bool Renamed;
+      /// <summary>It got its other name as a second one, because the drive cannot rename without replacing.</summary>
+      internal bool Linked;
+      internal FileFacts Before;
+
+      public Doomed(string path, Func<FileFacts, string, bool> still) {
+        (Path, Still, Name) = (path, still, Paths.Name(path));
+        var temp = DelTempPrefix + TempNotes.Program + Guid.NewGuid().ToString("N").Substring(0, 6) + DelTempSuffix;
+        (Temp, NameZ, TempZ) = (Paths.Join(Paths.Parent(path) ?? "/", temp), ToBytesZ(Name), ToBytesZ(temp));
+      }
+
+      internal string TempName => Paths.Name(Temp);
     }
 
     /// <summary>
-    /// Safely deletes a file, symlink, or empty folder ONLY if `still(facts, checkPath)` agrees.
-    /// For files/symlinks: renames to a unique `.neurogrid-del-*.rm` name first (recorded in TempNotes),
-    /// verifies dev/ino/size/mtime/ctime, checks /proc/*/fd for writers, and passes `tempPath` to `still`.
-    /// On any mismatch, exception, or cancellation, renames back without overwriting.
+    /// Safely deletes a file, symlink, or empty folder ONLY if `still(facts, checkPath)` agrees. Folders go directly, everything else as with several.
+    /// `isOwn` is only for what NeuroGrid has made itself and nobody else works on, such as half copies.
     /// </summary>
-    public static bool Delete(string path, Func<FileFacts, string, bool> still) {
+    public static bool Delete(string path, Func<FileFacts, string, bool> still, bool isOwn = false) {
       EnsureWriteAllowed(path);
       var parent = Paths.Parent(path) ?? "/";
       var name = Paths.Name(path);
-      var parentB = ToBytesZ(parent);
-      int dirFd;
-      fixed (byte* pb = parentB) dirFd = openat(AT_FDCWD, pb, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);
-      if (dirFd < 0) throw Core.Fail.Of(Errno);
-
+      var dirFd = OpenFolder(parent);
       try {
         var before = LookAt(dirFd, name, path);
         if (before.IsFolder) {
           EnsureNoMountInside(path);
           if (!still(before, path)) return false;
-          var nb = ToBytesZ(name);
-          fixed (byte* np = nb) {
+          fixed (byte* np = ToBytesZ(name)) {
             if (unlinkat(dirFd, np, AT_REMOVEDIR) != 0) throw Core.Fail.Of(Errno);
           }
           return true;
         }
-
-        var tempName = DelTempPrefix + TempNotes.Program + Guid.NewGuid().ToString("N").Substring(0, 6) + DelTempSuffix;
-        var tempPath = Paths.Join(parent, tempName);
-        var fromB = ToBytesZ(name);
-        var tempB = ToBytesZ(tempName);
-
-        TempNotes.RecordPendingDelete(path, tempPath);
-        int r;
-        fixed (byte* fp = fromB) fixed (byte* tp = tempB) r = renameat2(dirFd, fp, dirFd, tp, RENAME_NOREPLACE);
-        if (r != 0) {
-          TempNotes.ClearPendingDelete(path, tempPath);
-          throw Core.Fail.Of(Errno);
-        }
-
-        var restored = false;
-        void RestoreBack() {
-          if (restored) return;
-          restored = true;
-          fixed (byte* fp = fromB) fixed (byte* tp = tempB) {
-            var ok = !TestNoRenameNoReplace && renameat2(dirFd, tp, dirFd, fp, RENAME_NOREPLACE) == 0;
-            if (!ok) {
-              var rErr = TestNoRenameNoReplace ? EINVAL : Errno;
-              if (rErr == EINVAL || rErr == ENOSYS || rErr == EOPNOTSUPP) {
-                if (linkat(dirFd, tp, dirFd, fp, 0) == 0) {
-                  if (unlinkat(dirFd, tp, 0) == 0) ok = true;
-                  else unlinkat(dirFd, fp, 0);
-                }
-              }
-            }
-            if (ok) TempNotes.ClearPendingDelete(path, tempPath);
-          }
-        }
-
-        try {
-          TestAfterDeleteRename?.Invoke(path, tempPath);
-
-          var after = LookAt(dirFd, tempName, tempPath);
-          // Rename updates ctime, so verify dev, ino, mode, size and mtime match, and supply pre-rename ctime to `still`.
-          if (after.Dev != before.Dev || after.Ino != before.Ino || after.Mode != before.Mode || after.Size != before.Size || after.Modified != before.Modified) {
-            RestoreBack();
-            return false;
-          }
-          // Check /proc/*/fd AFTER rename so no process can open the file under its original name in a TOCTOU window.
-          if (after.IsRegular && IsOpenForWriteElsewhere(after.Dev, after.Ino)) throw Core.Fail.Of(EBUSY);
-          after.Changed = before.Changed;
-
-          if (!still(after, tempPath)) {
-            RestoreBack();
-            return false;
-          }
-
-          fixed (byte* tp = tempB) {
-            if (unlinkat(dirFd, tp, 0) != 0) {
-              var err = Errno;
-              RestoreBack();
-              throw Core.Fail.Of(err);
-            }
-          }
-          restored = true;
-          TempNotes.ClearPendingDelete(path, tempPath);
-          return true;
-        } catch {
-          RestoreBack();
-          throw;
-        }
       } finally {
         close(dirFd);
       }
+      var doomed = new Doomed(path, still);
+      Delete(new[] { doomed }, isOwn);
+      if (doomed.Error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(doomed.Error).Throw();
+      return doomed.Gone;
     }
 
-    public static bool Delete(string path, Func<FileFacts, bool> still) => Delete(path, (facts, _) => still(facts));
+    public static bool Delete(string path, Func<FileFacts, bool> still, bool isOwn = false) => Delete(path, (facts, _) => still(facts), isOwn);
+
+    static int OpenFolder(string path) {
+      int fd;
+      fixed (byte* p = ToBytesZ(path)) fd = openat(AT_FDCWD, p, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);
+      if (fd < 0) throw Core.Fail.Of(Errno);
+      return fd;
+    }
+
+    /// <summary>
+    /// Safely deletes files and symlinks, each ONLY if its `Still` agrees. All of them are noted on the drive first (in TempNotes), then renamed to a unique
+    /// `.neurogrid-del-*.rm`. After that, /proc/*/fd is searched for writers, once for all. Each one is compared with how it was right before it was renamed, and removed.
+    /// On any mismatch, exception, or cancellation, it is renamed back without overwriting. Never throws because of a single one, see Doomed.
+    /// </summary>
+    public static void Delete(IReadOnlyList<Doomed> all, bool isOwn = false) {
+      var folders = new Dictionary<string, int>(StringComparer.Ordinal);
+      var ready = new List<Doomed>(all.Count);
+      void Each(Action<Doomed> step) {
+        foreach (var one in ready) {
+          if (one.Error != null) continue;
+          try {
+            step(one);
+          } catch (Exception error) {
+            one.Error = error;
+            RestoreBack(one);
+          }
+        }
+        ready.RemoveAll(one => one.Error != null);
+      }
+      try {
+        ready.AddRange(all);
+        Each(one => {
+          EnsureWriteAllowed(one.Path);
+          var parent = Paths.Parent(one.Path) ?? "/";
+          if (!folders.TryGetValue(parent, out one.Folder)) folders[parent] = one.Folder = OpenFolder(parent);
+          one.Before = LookAt(one.Folder, one.Name, one.Path);
+        });
+        // Something else is there by now.
+        ready.RemoveAll(one => one.Before.IsFolder);
+        if (ready.Count == 0) return;
+
+        try {
+          TempNotes.RecordPendingDeletes(ready.ConvertAll(one => (one.Path, one.Temp)), !isOwn);
+        } catch (Exception error) {
+          foreach (var one in ready) one.Error = error;
+          return;
+        }
+        Each(GiveOtherName);
+
+        // Searched AFTER all renames, so no process can open a file under its original name in a TOCTOU window.
+        var files = new HashSet<(ulong, ulong)>();
+        if (!isOwn) foreach (var one in ready) if (one.Before.IsRegular) files.Add((one.Before.Dev, one.Before.Ino));
+        if (!isOwn) Each(one => {
+          // A second name can have another number where the drive makes them up.
+          if (one.Linked && LookAt(one.Folder, one.TempName, one.Temp) is { IsRegular: true } second) files.Add((second.Dev, second.Ino));
+        });
+        var written = OpenForWriting(files);
+        Each(one => Finish(one, written));
+      } finally {
+        // Whatever has happened: nothing keeps the other name.
+        foreach (var one in all) RestoreBack(one);
+        foreach (var fd in folders.Values) close(fd);
+      }
+    }
+
+    static void GiveOtherName(Doomed one) {
+      try {
+        // The times of the last moment count: noting took a while, and removing another name of the same file changes it.
+        one.Before = LookAt(one.Folder, one.Name, one.Path);
+        if (one.Before.IsFolder) throw Transfer.Changed();
+        fixed (byte* fp = one.NameZ) fixed (byte* tp = one.TempZ) {
+          var err = 0;
+          if (TestNoRenameNoReplace) err = EINVAL;
+          else if (renameat2(one.Folder, fp, one.Folder, tp, RENAME_NOREPLACE) != 0) err = Errno;
+          if (err == EINVAL || err == ENOSYS || err == EOPNOTSUPP) LinkOtherName(one, fp, tp);
+          else if (err != 0) throw Core.Fail.Of(err);
+        }
+        one.Renamed = true;
+      } catch {
+        TempNotes.ClearPendingDelete(one.Path, one.Temp);
+        throw;
+      }
+      TestAfterDeleteRename?.Invoke(one.Path, one.Temp);
+    }
+
+    /// <summary>For drives that cannot rename without replacing: a second name first, then the old one goes.</summary>
+    static void LinkOtherName(Doomed one, byte* name, byte* temp) {
+      if (linkat(one.Folder, name, one.Folder, temp, 0) != 0) {
+        var err = Errno;
+        if (err == EPERM || err == EINVAL || err == ENOSYS || err == EOPNOTSUPP || err == EMLINK) {
+          throw new Fail(Trouble.Other, () => L.T("auf diesem Datenträger lässt sich nichts sicher löschen", "nothing can be deleted safely on this drive"), err);
+        }
+        throw Core.Fail.Of(err);
+      }
+      try {
+        // The old name must not have gone to something else meanwhile.
+        FileFacts old = LookAt(one.Folder, one.Name, one.Path), second = LookAt(one.Folder, one.TempName, one.Temp);
+        if (!old.Id.Fits(second.Id) || old.Mode != second.Mode || old.Size != second.Size || old.Modified != second.Modified) throw Core.Fail.Of(EBUSY);
+        if (unlinkat(one.Folder, name, 0) != 0) throw Core.Fail.Of(Errno);
+      } catch {
+        unlinkat(one.Folder, temp, 0);
+        throw;
+      }
+      one.Linked = true;
+    }
+
+    static void Finish(Doomed one, HashSet<(ulong, ulong)> written) {
+      var after = LookAt(one.Folder, one.TempName, one.Temp);
+      var isSame = one.Linked ? one.Before.Dev == after.Dev && one.Before.Id.Fits(after.Id) : one.Before.Dev == after.Dev && one.Before.Ino == after.Ino;
+      // Rename updates ctime, so verify dev, ino, mode, size and mtime match, and supply pre-rename ctime to `Still`.
+      if (!isSame || after.Mode != one.Before.Mode || after.Size != one.Before.Size || after.Modified != one.Before.Modified) {
+        RestoreBack(one);
+        return;
+      }
+      if (after.IsRegular && (written.Contains((after.Dev, after.Ino)) || written.Contains((one.Before.Dev, one.Before.Ino)))) throw Core.Fail.Of(EBUSY);
+      // A second name without a number to tell that it is the same file: then only its content counts.
+      after.Changed = one.Linked && !after.Id.Known ? 0 : one.Before.Changed;
+
+      if (!one.Still(after, one.Temp)) {
+        RestoreBack(one);
+        return;
+      }
+      fixed (byte* tp = one.TempZ) if (unlinkat(one.Folder, tp, 0) != 0) throw Core.Fail.Of(Errno);
+      (one.Renamed, one.Gone) = (false, true);
+      TempNotes.ClearPendingDelete(one.Path, one.Temp);
+    }
+
+    /// <summary>Without overwriting. If that does not work, the note stays, and the next start tries again.</summary>
+    static void RestoreBack(Doomed one) {
+      if (!one.Renamed) return;
+      one.Renamed = false;
+      fixed (byte* fp = one.NameZ) fixed (byte* tp = one.TempZ) {
+        var ok = !TestNoRenameNoReplace && renameat2(one.Folder, tp, one.Folder, fp, RENAME_NOREPLACE) == 0;
+        if (!ok) {
+          var err = TestNoRenameNoReplace ? EINVAL : Errno;
+          if (err == EINVAL || err == ENOSYS || err == EOPNOTSUPP) {
+            if (linkat(one.Folder, tp, one.Folder, fp, 0) == 0) {
+              if (unlinkat(one.Folder, tp, 0) == 0) ok = true;
+              else unlinkat(one.Folder, fp, 0);
+            }
+          }
+        }
+        if (!ok) return;
+      }
+      // The old name has to be on the drive before the note goes.
+      fsync(one.Folder);
+      TempNotes.ClearPendingDelete(one.Path, one.Temp);
+    }
+
+    /// <summary>
+    /// After a crash: gives back the name something had before it was about to be deleted. Fails if that is taken by something else. If both names lead to the same file,
+    /// it had just got the second one, and only that one goes.
+    /// </summary>
+    internal static void TakeBackDelete(string from, string temp) {
+      if (Exists(from)) {
+        FileFacts old = Look(from), second = Look(temp);
+        if (old.Id.Known && old.Dev == second.Dev && old.Ino == second.Ino) {
+          EnsureWriteAllowed(temp);
+          fixed (byte* p = ToBytesZ(temp)) if (unlinkat(AT_FDCWD, p, 0) != 0) throw Core.Fail.Of(Errno);
+          return;
+        }
+      }
+      Move(temp, from);
+    }
 
     // --- Links ---
 

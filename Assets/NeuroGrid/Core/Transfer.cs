@@ -89,6 +89,10 @@ namespace NeuroGrid.Core {
   /// </summary>
   static class Transfer {
     const int Piece = 1 << 20, MaxNumber = 1000, MaxSkipped = 50, FlushThreads = 8;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>So many originals are removed at once.</summary>
+    const int Batch = 100;
+#endif
     const long FatLimit = uint.MaxValue;
     const string TempStart = ".neurogrid-", TempEnd = ".tmp";
 
@@ -178,6 +182,8 @@ namespace NeuroGrid.Core {
         Size = top.IsLink ? 0 : top.Size, Created = top.Created, Modified = top.Modified, Attributes = top.Mode,
       });
       if (!tree.IsFolder) return tree;
+      // Linux knows where drives are mounted by the real path. From the top on, no link is followed.
+      var real = Paths.Parent(from) is { } parent ? Paths.Join(Linux.RealPath(parent), Paths.Name(from)) : from;
       var open = new Stack<string>();
       open.Push("");
       using (var reader = new FolderReader()) {
@@ -194,7 +200,7 @@ namespace NeuroGrid.Core {
               Skip(skipped, fullPath, new Fail(Trouble.Invalid, () => L.T("Pipes, Sockets und Gerätedateien lassen sich nicht kopieren", "Pipes, sockets and device files cannot be copied")));
               continue;
             }
-            if (reader.IsFolder && !reader.IsLink && Linux.IsMountPoint(fullPath, true)) {
+            if (reader.IsFolder && !reader.IsLink && Linux.IsMountPoint(real + subBelow, true)) {
               Skip(skipped, fullPath, new Fail(Trouble.Other, () => L.T("dort ist ein anderer Datenträger eingehängt", "another drive is mounted there")));
               continue;
             }
@@ -365,6 +371,7 @@ namespace NeuroGrid.Core {
 #endif
     }
 
+    /// <summary>Whether everything attached to one file is also attached to another. The note that something came from the internet does not count, as it is not worth giving up for.</summary>
     static bool SameStreams(string from, string to) {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       var wanted = Win32.Streams(from);
@@ -380,6 +387,7 @@ namespace NeuroGrid.Core {
 #endif
     }
 
+    /// <summary>Whether programs have attached something to a file or folder, apart from the note that it came from the internet.</summary>
     public static bool HasStreams(string path) {
       try {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
@@ -416,7 +424,8 @@ namespace NeuroGrid.Core {
       var facts = Linux.Look(from);
       if (facts.IsLink || !facts.IsFolder) throw Changed();
       (part.Created, part.Modified, part.Attributes, part.Id) = (facts.Created, facts.Modified, facts.Mode, facts.Id);
-      Linux.CreateFolder(to, (uint)(facts.Mode & 0x1FF) | 0x1C0 /* ensure writable during copy */);
+      // Writable while it is filled. Where a list says who may do what, the rights alone would let in too many until that is there, too.
+      Linux.CreateFolder(to, Linux.HasAccessList(from) ? OwnerAll : (uint)(facts.Mode & 0x1FF) | OwnerAll);
       part.Copied = 0;
       foreach (var (name, _) in Linux.Xattrs(from)) {
         try {
@@ -444,7 +453,7 @@ namespace NeuroGrid.Core {
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
       TrySetTimes(to, 0, part.Modified);
       try {
-        Linux.SetMode(to, (ushort)(part.Attributes & 0x1FF));
+        part.Attributes = Linux.CopyRights(tree.FromOf(part), to, (ushort)part.Attributes);
       } catch (Fail) { }
 #endif
     }
@@ -656,8 +665,13 @@ namespace NeuroGrid.Core {
       return path;
     }
 
+    /// <summary>
+    /// Removes a copy that is not needed after all, while the original is still there. Takes only what was made here and is still as it was made,
+    /// and folders only if they are empty then. Returns what is left of it, or null.
+    /// </summary>
     public static string Discard(Tree tree) {
 #if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      using var notes = TempNotes.HoldDeletes();
       Unprotect(tree);
 #endif
       for (var i = tree.Parts.Count - 1; i >= 0; i--) Remove(tree, tree.Parts[i]);
@@ -695,7 +709,7 @@ namespace NeuroGrid.Core {
             case PartKind.Link: return facts.IsLink && (part.To == null || part.To.Same(Linux.ReadLink(checkPath)));
             default: return part.Copied < 0 ? !facts.IsLink && !facts.IsFolder && facts.IsRegular : facts.IsFile(part.Size, part.Copied);
           }
-        }));
+        }, true));
 #endif
       } catch (Fail) { }
     }
@@ -741,8 +755,13 @@ namespace NeuroGrid.Core {
 #endif
     }
 
+    /// <summary>Whether everything in a file is also in another, byte by byte, together with what programs have attached to it.</summary>
     static bool IsCopy(string from, string to, IFlow flow) => SameContent(from, to, flow) && SameAttached(from, to, flow);
 
+    /// <summary>
+    /// The same for a file that is about to be deleted. Holding it keeps others from writing its content, but not from attaching something meanwhile,
+    /// and comparing can take minutes. So what is attached comes last, and then the drive is asked once more. Linux cannot hold it, but it has a name there that nobody knows.
+    /// </summary>
     static bool IsStillCopy(string path, string copy, FileFacts before, IFlow flow) {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       if (!IsCopy(path, copy, flow) || !SameStreams(path, copy)) return false;
@@ -757,6 +776,7 @@ namespace NeuroGrid.Core {
 #endif
     }
 
+    /// <summary>Whether what programs have attached to a file or folder has arrived with it, byte by byte.</summary>
     static bool SameAttached(string from, string to, IFlow flow) =>
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       SameStreams(from, to) && Win32.Streams(from).TrueForAll(stream => stream.Name == Win32.ZoneStream || SameContent(from, to, new Quiet(flow), stream.Name));
@@ -764,6 +784,7 @@ namespace NeuroGrid.Core {
       SameStreams(from, to) && Linux.Xattrs(from).TrueForAll(x => Linux.SameXattrContent(from, to, x.Name));
 #endif
 
+    /// <summary>Where files have no numbers, only their real place tells whether one of the folders above has become a link to somewhere else.</summary>
     static bool IsElsewhere(Tree tree, Part part) {
       if (part.Id.Known) return false;
       var name = Paths.Name(tree.From);
@@ -775,9 +796,15 @@ namespace NeuroGrid.Core {
 #endif
     }
 
+    /// <summary>
+    /// Removes the originals after they were copied to another drive, for good. Returns how many of them stayed, and whether that is because something has changed.
+    /// Only takes files that still are what was copied, and folders only if they are empty then. Where the drive cannot tell, each file is compared with its copy
+    /// while nobody else can write to it.
+    /// </summary>
     public static (int Left, bool Changed) RemoveOriginals(Tree tree, IFlow flow) {
       var left = 0;
       var changed = false;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       for (var i = tree.Parts.Count - 1; i >= 0; i--) {
         var part = tree.Parts[i];
         var path = tree.FromOf(part);
@@ -785,16 +812,10 @@ namespace NeuroGrid.Core {
         try {
           var gone = false;
           if (!IsElsewhere(tree, part) && (part.Kind == PartKind.File || IsUnchanged(tree, part, flow))) {
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+            // With many files in use, waiting for each of them would take forever. Removing another name of the same file, a hard link, touches this one, too.
             Win32.Patiently(() => gone = Win32.Delete(path, facts => part.Id.Fits(facts.Id) && (part.Kind == PartKind.File
               ? facts.IsFile(part.Size, part.Modified) && (tree.IsUntouched(part, facts) || IsStillCopy(path, tree.ToOf(part), facts, new Quiet(flow)))
               : facts.IsLink == (part.Kind == PartKind.Link) && facts.IsFolder == part.ForFolder)), left < 5);
-#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-            // IMPORTANT: checkPath is the pending-delete temp name (NOT old `path`), so reading it never gets ENOENT!
-            Linux.Patiently(() => gone = Linux.Delete(path, (facts, checkPath) => part.Id.Fits(facts.Id) && (part.Kind == PartKind.File
-              ? facts.IsFile(part.Size, part.Modified) && (tree.IsUntouched(part, facts) || IsStillCopy(checkPath, tree.ToOf(part), facts, new Quiet(flow)))
-              : facts.IsLink == (part.Kind == PartKind.Link) && facts.IsFolder == part.ForFolder && (part.Kind != PartKind.Link || part.From.Same(Linux.ReadLink(checkPath))))), left < 5);
-#endif
           }
           if (gone) continue;
           left++;
@@ -805,11 +826,72 @@ namespace NeuroGrid.Core {
           left++;
         }
       }
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // `where` is the name it has while it is deleted. The old path leads to nothing then, or to something new.
+      bool IsMeant(Part part, FileFacts facts, string where) => part.Id.Fits(facts.Id) && !IsElsewhere(tree, part) && (part.Kind == PartKind.File
+        ? facts.IsFile(part.Size, part.Modified) && (tree.IsUntouched(part, facts) || IsStillCopy(where, tree.ToOf(part), facts, new Quiet(flow)))
+        : facts.IsLink == (part.Kind == PartKind.Link) && facts.IsFolder == part.ForFolder && (part.Kind != PartKind.Link || part.From.Same(Linux.ReadLink(where))));
+      void Try(Func<bool> remove) {
+        try {
+          if (remove()) return;
+          left++;
+          changed = true;
+        } catch (Fail fail) {
+          if (fail.Kind != Trouble.NotFound) left++;
+        } catch (Cancelled) {
+          left++;
+        }
+      }
+      bool Alone(Part part) {
+        var gone = false;
+        // With many files in use, waiting for each of them would take forever. Removing another name of the same file, a hard link, touches this one, too.
+        Linux.Patiently(() => gone = Linux.Delete(tree.FromOf(part), (facts, where) => IsMeant(part, facts, where)), left < 5);
+        return gone;
+      }
+      // Noting names and searching for programs that write takes the same time for one file and for many. But none should be without its name for long, so not all go at once.
+      using var notes = TempNotes.HoldDeletes();
+      for (var end = tree.Parts.Count; end > 0; end -= Batch) {
+        var parts = tree.Parts.GetRange(Math.Max(0, end - Batch), Math.Min(Batch, end));
+        parts.Reverse();
+        var together = new List<Part>();
+        foreach (var part in parts) {
+          if (part.Kind == PartKind.Folder) continue;
+          flow.At(Paths.Name(tree.FromOf(part)));
+          Try(() => {
+            if (IsElsewhere(tree, part) || part.Kind == PartKind.Link && !IsUnchanged(tree, part, flow)) return false;
+            // Comparing large ones can take minutes.
+            if (part.Size > Piece && !tree.IsUntouched(part, Linux.Look(tree.FromOf(part)))) return Alone(part);
+            together.Add(part);
+            return true;
+          });
+        }
+        var doomed = together.ConvertAll(part => new Linux.Doomed(tree.FromOf(part), (facts, where) => IsMeant(part, facts, where)));
+        Linux.Delete(doomed);
+        for (var i = 0; i < doomed.Count; i++) {
+          var (part, one) = (together[i], doomed[i]);
+          Try(() => {
+            if (one.Error == null) return one.Gone;
+            if (Fail.KindOf(one.Error) == Trouble.InUse && left < 5) return Alone(part);
+            throw one.Error;
+          });
+        }
+        // What was in them is gone by now, if it could go at all.
+        foreach (var part in parts) {
+          if (part.Kind != PartKind.Folder) continue;
+          flow.At(Paths.Name(tree.FromOf(part)));
+          Try(() => !IsElsewhere(tree, part) && IsUnchanged(tree, part, flow) && Alone(part));
+        }
+      }
+#endif
       return (left, changed);
     }
 
+    /// <summary>
+    /// Deletes a copy for good, but only as long as the original is still there and nothing about either of them has changed. Returns whether all of it is gone.
+    /// </summary>
     public static bool RemoveCopy(Tree tree, IFlow flow) {
 #if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      using var notes = TempNotes.HoldDeletes();
       var opened = Unprotect(tree);
       try {
         return RemoveParts(tree, flow);
@@ -830,6 +912,7 @@ namespace NeuroGrid.Core {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           if (!Win32.Exists(path)) continue;
           var gone = false;
+          // Compared while nobody else can write to it.
           Win32.Patiently(() => gone = Win32.Delete(path, facts => (part.Kind == PartKind.File ? facts.IsFile(part.Size, part.Copied) : facts.IsLink == (part.Kind == PartKind.Link) && facts.IsFolder == part.ForFolder)
             && IsNeedless(tree, part, facts, flow)), clean);
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
@@ -848,6 +931,7 @@ namespace NeuroGrid.Core {
     }
 
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    /// <summary>Whether there is nothing in a part of a copy that is not in the original as well.</summary>
     static bool IsNeedless(Tree tree, Part part, FileFacts copy, IFlow flow) {
       string from = tree.FromOf(part), to = tree.ToOf(part);
       if (part.Kind == PartKind.Link) return part.To.Same(Win32.ReadLink(to)) && part.From.Same(Win32.ReadLink(from));
@@ -857,15 +941,18 @@ namespace NeuroGrid.Core {
       return original.IsFile(part.Size, part.Modified) && !original.OnlineOnly && IsStillCopy(to, from, copy, flow);
     }
 
+    /// <summary>Whether two paths lead to one and the same file or folder, perhaps because one of the folders above is a link.</summary>
     public static bool IsSameThing(string a, string b) {
       FileId x = Win32.Look(a).Id, y = Win32.Look(b).Id;
       return x.Known && y.Known ? x.Equals(y) : Paths.Same(Win32.RealPath(a), Win32.RealPath(b));
     }
 
+    /// <summary>Some programs change a file and then set its old time again, so size and time are not enough to be sure.</summary>
     static bool SameContent(string a, string b, IFlow flow, string stream = null) {
       using var one = Win32.OpenRead(a, stream);
       using var two = Win32.OpenRead(b, stream);
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>Whether there is nothing in a part of a copy that is not in the original as well.</summary>
     static bool IsNeedless(Tree tree, Part part, string checkTo, FileFacts copy, IFlow flow) {
       string from = tree.FromOf(part);
       if (part.Kind == PartKind.Link) return part.To.Same(Linux.ReadLink(checkTo)) && part.From.Same(Linux.ReadLink(from));
@@ -875,11 +962,13 @@ namespace NeuroGrid.Core {
       return original.IsFile(part.Size, part.Modified) && IsStillCopy(checkTo, from, copy, flow);
     }
 
+    /// <summary>Whether two paths lead to one and the same file or folder, perhaps because one of the folders above is a link.</summary>
     public static bool IsSameThing(string a, string b) {
       FileId x = Linux.Look(a).Id, y = Linux.Look(b).Id;
       return x.Known && y.Known ? x.Equals(y) : Paths.Same(Linux.RealPath(a), Linux.RealPath(b));
     }
 
+    /// <summary>Some programs change a file and then set its old time again, so size and time are not enough to be sure.</summary>
     static bool SameContent(string a, string b, IFlow flow, string stream = null) {
       using var one = Linux.OpenRead(a);
       using var two = Linux.OpenRead(b);

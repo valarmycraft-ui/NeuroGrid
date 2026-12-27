@@ -8,17 +8,23 @@ namespace NeuroGrid.Core {
   /// <summary>How Jobs touches the drives. Tests replace parts of it to see what happens when something goes wrong.</summary>
   sealed class JobTools {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    /// <summary>Gives something another path on the same volume. Fails with Conflict if there is something, and with NotSameDevice on another volume.</summary>
     public Action<string, string> Move = Win32.Move;
     public FileCopier Copy = Win32.CopyFile;
     public IBin Bin = RecycleBin.Real;
+    /// <summary>Free bytes for a folder.</summary>
     public Func<string, long> Free = folder => Win32.Space(folder).Free;
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>Gives something another path on the same volume. Fails with Conflict if there is something, and with NotSameDevice on another volume.</summary>
     public Action<string, string> Move = Linux.Move;
     public FileCopier Copy = Linux.CopyFile;
     public IBin Bin = LinuxTrash.Real;
+    /// <summary>Free bytes for a folder.</summary>
     public Func<string, long> Free = folder => Linux.Space(folder).Free;
 #endif
+    /// <summary>The folder for notes about unfinished copies, or null.</summary>
     public string Home;
+    /// <summary>Called at the end, when nothing may wait for a drive any longer.</summary>
     public Action LetGo = () => { };
   }
 
@@ -46,6 +52,21 @@ namespace NeuroGrid.Core {
         Id = Linux.Look(path).Id,
 #endif
       };
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      /// <summary>Something that was taken from another folder. Remembers what was mounted there.</summary>
+      public static Item Of(string path, string from) {
+        var item = Of(path);
+        try {
+          item.OldMount = Linux.MountOver(Paths.Parent(from) ?? "/");
+        } catch (Fail) {
+          // Everything is done already.
+        }
+        return item;
+      }
+      /// <summary>Null if unknown.</summary>
+      public MountEntry OldMount;
+#endif
+      /// <summary>Whether it is still what it was.</summary>
       public bool IsStill() {
         try {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
@@ -634,7 +655,11 @@ namespace NeuroGrid.Core {
         job.Result(to);
         job.Gone(from, to);
         placed.Add((from, to));
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         moves.Add((from, Item.Of(to)));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        moves.Add((from, Item.Of(to, from)));
+#endif
       }
       // What only gets another path is quick, so it goes first. The rest is counted before anything is copied.
       var far = new List<Tree>();
@@ -685,7 +710,6 @@ namespace NeuroGrid.Core {
       Keep(job, placed.ConvertAll(pair => pair.To), new MoveChange { Label = () => L.T($"{Say.Things(names)} aus {Folders(from)} verschoben nach {Say.Quote(target)}", $"{Say.Things(names)} moved from {Folders(from)} to {Say.Quote(target)}"), Moves = moves });
     }
 
-    /// <summary>Gives something a place in another folder of the same volume. `isFar` if it is not the same.</summary>
     static bool ExistsP(string path) =>
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Win32.Exists(path);
@@ -731,11 +755,12 @@ namespace NeuroGrid.Core {
 #endif
     }
 
+    /// <summary>Only for what NeuroGrid has made itself.</summary>
     static bool DeleteP(string path, Func<FileFacts, bool> still) =>
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
       Win32.Delete(path, still);
 #elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-      Linux.Delete(path, still);
+      Linux.Delete(path, still, true);
 #endif
 
     static void PatientlyP(Action attempt) {
@@ -746,6 +771,7 @@ namespace NeuroGrid.Core {
 #endif
     }
 
+    /// <summary>Gives something a place in another folder of the same volume. `isFar` if it is not the same.</summary>
     string MoveNear(Job job, string path, string folder, string name, ConflictRule rule, out bool isFar) {
       isFar = false;
       var facts = LookP(path);
@@ -897,9 +923,14 @@ namespace NeuroGrid.Core {
         var root = Guard.VolumeRoot(real, volumes);
         var capacity = Capacity(root);
         if (capacity == 0) throw Guard.NoBin(root);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         var tree = Transfer.Collect(real, job);
         var bytes = tree.Bytes;
         if (tree.Parts.Find(part => RecycleBin.IsOdd(Paths.Name(tree.FromOf(part)))) is { } trap) odd[real] = Paths.Name(tree.FromOf(trap));
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        // It only gets another path, so what is inside and whether that can be read does not matter.
+        var bytes = capacity >= LinuxTrash.NoLimit ? 0 : Transfer.Collect(real, job).Bytes;
+#endif
         // Windows would delete it for good.
         if (bytes > capacity) throw Guard.TooLargeForBin(root);
         if (!bins.TryGetValue(root, out var list)) bins[root] = list = new List<(string, string, long)>();
@@ -984,11 +1015,19 @@ namespace NeuroGrid.Core {
 
     /// <summary>Takes something out of the bin again. Its description goes last.</summary>
     string BringBack(Job job, RecycledItem item) {
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // The bin of a drive goes and comes with it.
+      if (item.Mount != null && !ExistsP(item.Data) && !Linux.IsMountPoint(item.Mount, true)) throw new Gone();
+#endif
       if (!ExistsP(item.Data)) throw new Fail(Trouble.NotFound, () => L.T("ist nicht mehr im Papierkorb", "is no longer in the recycle bin"));
       // Another thing may have taken the name in the bin since the list was read.
       var now = item.Info == null ? null : RecycleBin.Read(item.Info);
       if (now == null || !Paths.Same(now.Original, item.Original) || now.Deleted != item.Deleted) throw new Fail(Trouble.NotFound, () => L.T("ist nicht mehr im Papierkorb", "is no longer in the recycle bin"));
       var folder = Paths.Parent(item.Original);
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // The bin was where the thing was. If that is another drive now, the right one is missing there. The thing itself may be a link to anywhere.
+      if (Linux.MountOver(folder).MountPoint != Linux.MountOver(Paths.Parent(item.Data)).MountPoint) throw new Gone();
+#endif
       MakeFolder(folder);
       Guard.Target(folder);
       (job as IFlow).At(item.Name);
@@ -1002,9 +1041,22 @@ namespace NeuroGrid.Core {
       return to;
     }
 
+    /// <summary>The folder something should go back to is gone and cannot be made again, as when its drive was unplugged.</summary>
     sealed class Gone : Exception {
       public override string Message => L.T("der alte Ort ist nicht erreichbar", "the old place cannot be reached");
     }
+
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+    /// <summary>
+    /// Without its drive, a path simply leads to the one below. What went back there would be hidden as soon as the drive is mounted again. Another source can be the same
+    /// drive, plugged in again, but then the folder is still there.
+    /// </summary>
+    static void EnsureSameDrive(MountEntry then, string folder) {
+      if (then == null) return;
+      var now = Linux.MountOver(folder);
+      if (now.MountPoint != then.MountPoint || now.Source != then.Source && !ExistsP(folder)) throw new Gone();
+    }
+#endif
 
     internal static void MakeFolder(string folder) {
       try {
@@ -1064,6 +1116,9 @@ namespace NeuroGrid.Core {
           throw Replaced();
         }
         var folder = Paths.Parent(from);
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        EnsureSameDrive(to.OldMount, folder);
+#endif
         MakeFolder(folder);
         var back = Paths.Same(folder, Paths.Parent(to.Path)) ? RenameBack(job, to.Path, from) : MoveInto(job, to.Path, folder, Paths.Name(from));
         rest.Remove(move);
@@ -1226,7 +1281,12 @@ namespace NeuroGrid.Core {
       try {
         var root = Guard.VolumeRoot(Guard.Trashable(path, volumes), volumes);
         used.TryGetValue(root, out var sum);
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         sum += Transfer.Collect(path, job).Bytes;
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+        if (Capacity(root) >= LinuxTrash.NoLimit) return true;
+        sum += Transfer.Collect(path, job).Bytes;
+#endif
         if (sum > Capacity(root)) return false;
         used[root] = sum;
         return true;

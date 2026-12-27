@@ -136,7 +136,11 @@ namespace NeuroGrid.Core {
             if (there.Capacity == 0) {
               found.Add(Of(Guard.NoBin(root), ConflictKind.NoBin, path));
             } else {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
               var bytes = Measure(new List<string> { real }, token);
+#elif UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+              var bytes = there.Capacity >= LinuxTrash.NoLimit ? 0 : Measure(new List<string> { real }, token);
+#endif
               if (bytes > there.Capacity) {
                 found.Add(Of(Guard.TooLargeForBin(root), ConflictKind.TooLarge, path));
               } else {

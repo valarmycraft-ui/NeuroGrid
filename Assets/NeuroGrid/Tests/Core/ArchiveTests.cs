@@ -74,13 +74,24 @@ namespace NeuroGrid.Tests {
     }
 
     [Test] public void Never_leaves_the_new_folder() {
-      foreach (var bad in new[] { "../raus.txt", "a/../../raus.txt", "..\\raus.txt", "/raus.txt", "\\raus.txt", "C:/raus.txt", "C:raus.txt", "//server/share/raus.txt", "a/..", "../" }) {
+      foreach (var bad in new[] {
+        "../raus.txt", "a/../../raus.txt", "..\\raus.txt", "/raus.txt", "\\raus.txt", "//server/share/raus.txt", "a/..", "../",
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+        "C:/raus.txt", "C:raus.txt",
+#endif
+      }) {
         Pack("falle.zip", ("gut.txt", "gut"), (bad, "böse"));
         var jobs = Make();
         StringAssert.Contains("anderen Ort", Bad(jobs.Unzip(At("falle.zip"), Target)).Message, bad);
         Assert.IsNotEmpty(Archives.Read(At("falle.zip")).Result.Problem);
         Assert.AreEqual(("falle.zip ziel", "", ""), (List(), List("ziel"), jobs.UndoLabel), bad);
       }
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      // There are no drives with letters here, so these are names like any other and stay inside.
+      Pack("falle.zip", ("C:/raus.txt", "1"), ("C:raus.txt", "2"));
+      Good(Make().Unzip(At("falle.zip"), Target));
+      Assert.AreEqual(("falle.zip ziel", "falle", "C: C:raus.txt", "raus.txt"), (List(), List("ziel"), List("ziel", "falle"), List("ziel", "falle", "C:")));
+#endif
     }
 
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
@@ -118,6 +129,14 @@ namespace NeuroGrid.Tests {
       Patch("zu.zip", 0, 8, 1);
       StringAssert.Contains("Kennwort", Bad(Make().Unzip(At("zu.zip"), Target)).Message);
       Assert.AreEqual("bunt", List("ziel"));
+    }
+
+    [Test] public void Keeps_a_colon_in_a_name() {
+      Put("a:b.txt", "eins");
+      Put("ok.txt", "zwei");
+      Good(Make().Zip(new[] { At("a:b.txt"), At("ok.txt") }, Target, "x"));
+      Good(Make().Unzip(At("ziel", "x.zip"), Target));
+      Assert.AreEqual(("a:b.txt ok.txt", "eins"), (List("ziel", "x"), Read("ziel", "x", "a:b.txt")));
     }
 
     [Test] public void Keeps_a_backslash_in_a_name() {
