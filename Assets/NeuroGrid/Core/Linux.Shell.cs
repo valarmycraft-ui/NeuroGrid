@@ -129,8 +129,9 @@ namespace NeuroGrid.Core {
           if (head.Length >= 4 && head[0] == 0x7F && head[1] == (byte)'E' && head[2] == (byte)'L' && head[3] == (byte)'F') return true;
           if (head.Length >= 2 && head[0] == (byte)'#' && head[1] == (byte)'!') return true;
         }
-      } catch (Fail) {
-      } catch (FileTrouble) {
+      } catch (Fail fail) when (fail.Kind == Trouble.NotFound || fail.Code == ENOTDIR) {
+        // There is nothing to open.
+      } catch (Exception error) when (error is Fail || error is FileTrouble) {
         // It is there, but does not show what it is. Better ask once too often.
         return true;
       }

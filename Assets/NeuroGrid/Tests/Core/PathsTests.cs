@@ -93,6 +93,62 @@ namespace NeuroGrid.Tests {
       }
     }
 
+    static List<MountEntry> Table(params (string At, string Type, string Source, string Device)[] mounts) =>
+      mounts.Select((mount, i) => new MountEntry { MountId = i + 1, MountPoint = mount.At, FsType = mount.Type, Source = mount.Source, DevText = mount.Device }).ToList();
+
+    void With(List<MountEntry> mounts, System.Action test) {
+      Linux.TestMounts = () => mounts;
+      try {
+        Linux.ReadMounts(true);
+        test();
+      } finally {
+        Linux.TestMounts = null;
+        Linux.ReadMounts(true);
+      }
+    }
+
+    [Test]
+    public void FoldersOfTheSameServerAreGatesOfTheirOwn() =>
+      With(Table(("/", "btrfs", "/dev/sda1", "0:25"), ("/home", "btrfs", "/dev/sda1", "0:26"), ("/mnt/a", "nfs4", "nas:/a", "0:55"), ("/mnt/b", "nfs4", "nas:/b", "0:55"), ("/mnt/d", "ext4", "/dev/sdb1", "8:17"),
+        ("/srv/d", "ext4", "/dev/sdb1", "8:17")), () => {
+        Assert.AreEqual(new[] { "/", "/mnt/a", "/mnt/b", "/mnt/d" }, Linux.ComputeGates(Linux.ReadMounts()));
+        Assert.AreEqual("/mnt/b", Paths.RootOf("/mnt/b/x"));
+      });
+
+    [Test]
+    public void OfSeveralMountsAtOnePlaceTheLastOneCounts() =>
+      With(Table(("/", "rootfs", "none", "0:1"), ("/", "btrfs", "/dev/sda1", "0:25"), ("/mnt/c", "autofs", "systemd-1", "0:50"), ("/mnt/c", "nfs4", "nas:/c", "0:55"), ("/data", "autofs", "systemd-1", "0:51"),
+        ("/data", "btrfs", "/dev/sda1", "0:27"), ("/mnt/e", "ext4", "/dev/sdb1", "8:17"), ("/mnt/e", "tmpfs", "tmpfs", "0:60")), () => {
+        Assert.AreEqual((true, "nfs4", "btrfs"), (Linux.IsNetwork("/mnt/c/x"), Linux.FileSystem("/mnt/c"), Linux.FileSystem("/")));
+        Assert.AreEqual(new[] { "/", "/mnt/c" }, Linux.ComputeGates(Linux.ReadMounts()));
+        Assert.AreEqual((true, false, true), (Linux.ShouldSkipInWalk("/mnt/c", "/mnt"), Linux.ShouldSkipInWalk("/data", "/"), Linux.ShouldSkipInWalk("/mnt/e", "/mnt")));
+      });
+
+    [TestCase("nfs4", true)]
+    [TestCase("fuse", true)]
+    [TestCase("fuse.sshfs", true)]
+    [TestCase("fuse.glusterfs", true)]
+    [TestCase("fuse.s3fs", true)]
+    [TestCase("virtiofs", true)]
+    [TestCase("vboxsf", true)]
+    [TestCase("fuseblk", false)]
+    [TestCase("fuse.gocryptfs", false)]
+    [TestCase("ext4", false)]
+    public void KnowsWhereOthersMayChangeSomething(string type, bool network) =>
+      With(Table(("/", "btrfs", "/dev/sda1", "0:25"), ("/mnt/x", type, "x", "0:55")), () => Assert.AreEqual(network, Linux.IsNetwork("/mnt/x/a")));
+
+    [Test]
+    public void TheAppImageOfThisProgramIsNoGate() =>
+      With(Table(("/", "btrfs", "/dev/sda1", "0:25"), ("/tmp/.mount_NeuroGabc", "fuse.NeuroGrid-x86_64.AppImage", "NeuroGrid-x86_64.AppImage", "0:70")), () => {
+        Assert.AreEqual(new[] { "/" }, Linux.ComputeGates(Linux.ReadMounts()));
+        Assert.IsFalse(Reach.Any);
+      });
+
+    [Test]
+    public void AServerThatIsGoneCannotBeReached() {
+      foreach (var error in new[] { Linux.ENOTCONN, Linux.ESHUTDOWN, Linux.ESTALE, Linux.ETIMEDOUT, Linux.EIO }) Assert.AreEqual(Trouble.Unreachable, Linux.Kind(error));
+    }
+
     [TestCase("/a/b", "/a", true)]
     [TestCase("/a/b", "/A", false)]
     [TestCase("/a", "/", true)]

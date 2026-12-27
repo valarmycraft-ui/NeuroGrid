@@ -29,7 +29,7 @@ namespace NeuroGrid.App {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         TerminateProcess(GetCurrentProcess(), 0);
 #else
-        Environment.Exit(0);
+        _exit(0);
 #endif
       }
       instance = new GameObject("Main").AddComponent<Main>();
@@ -86,12 +86,14 @@ namespace NeuroGrid.App {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
           TerminateProcess(GetCurrentProcess(), saved ? code : 1);
 #else
-          Environment.Exit(saved ? code : 1);
+          _exit(saved ? code : 1);
 #endif
         }) { IsBackground = true, Name = "Farewell" }.Start();
         // For the user it is over now, whatever still has to be waited for.
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         HideWindow();
+#else
+        Alarm(busy ? FarewellBusyMs : FarewellMs);
 #endif
       }
       try {
@@ -111,6 +113,9 @@ namespace NeuroGrid.App {
         }
       }
       saved = true;
+#if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
+      if (!Application.isEditor) Alarm(SavedMs);
+#endif
       OnlyOne.LetGo();
     }
     static volatile bool saved;
@@ -131,6 +136,16 @@ namespace NeuroGrid.App {
     [DllImport("kernel32")] static extern uint GetCurrentThreadId();
     [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32")] static extern int TerminateProcess(IntPtr process, int code);
+#else
+    /// <summary>
+    /// If a thread is stuck in the kernel, a garbage collection stops all others for good, the one that says farewell as well. Then the kernel ends the program
+    /// with a signal, a little later than that thread would have. Replaces the alarm before.
+    /// </summary>
+    static void Alarm(int milliseconds) => alarm((uint)milliseconds / 1000 + 2);
+
+    [DllImport("libc.so.6")] static extern uint alarm(uint seconds);
+    /// <summary>At once. Environment.Exit waits for all threads, also for one that waits for a drive that does not answer.</summary>
+    [DllImport("libc.so.6")] static extern void _exit(int code);
 #endif
   }
 }

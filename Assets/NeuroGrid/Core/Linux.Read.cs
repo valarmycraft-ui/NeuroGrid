@@ -18,12 +18,17 @@ namespace NeuroGrid.Core {
     public string Source;
     public string SuperOptions;
 
-    public bool IsNetwork => FsType is "nfs" or "nfs4" or "cifs" or "smb3" or "smbfs" or "fuse.sshfs" or "fuse.rclone" or "fuse.curlftpfs" or "fuse.davfs" or "9p" or "ceph" or "glusterfs" or "afpfs";
+    /// <summary>What happens there on other computers is not reported here. Of FUSE only the types known to keep everything on this computer are not taken for one.</summary>
+    public bool IsNetwork => FsType is "nfs" or "nfs4" or "cifs" or "smb2" or "smb3" or "smbfs" or "9p" or "ceph" or "glusterfs" or "afpfs" or "beegfs" or "lustre" or "virtiofs" or "vboxsf"
+      || IsFuse && !IsPseudo && !(FsType is "fuseblk" or "fuse.ntfs" or "fuse.ntfs-3g" or "fuse.exfat" or "fuse.exfat-fuse" or "fuse.ext2" or "fuse.fuse-ext2" or "fuse.apfs-fuse" or "fuse.bindfs"
+        or "fuse.gocryptfs" or "fuse.encfs" or "fuse.cryfs" or "fuse.veracrypt" or "fuse.mergerfs" or "fuse.unionfs" or "fuse.fuse-overlayfs" or "fuse.lxcfs" or "fuse.squashfuse" or "fuse.archivemount" or "fuse.fuseiso");
     public bool IsBtrfs => FsType == "btrfs";
     public bool IsFatLike => FsType is "vfat" or "msdos" or "exfat" or "fat";
     public bool IsNtfs => FsType is "ntfs" or "ntfs3" or "fuseblk";
     public bool IsFuse => FsType == "fuse" || FsType.StartsWith("fuse.", StringComparison.Ordinal) || FsType == "fuseblk";
-    public bool IsPseudo => Linux.IsPseudoFs(FsType, MountPoint, Source);
+    /// <summary>A running AppImage, such as this program. Its type has the name of its file in it.</summary>
+    public bool IsAppImage => IsFuse && MountPoint.Contains("/.mount_");
+    public bool IsPseudo => IsAppImage || Linux.IsPseudoFs(FsType, MountPoint, Source);
     public bool IsReadOnly => HasOption(Options, "ro") || HasOption(SuperOptions, "ro");
     public bool SupportsChangeTime => !IsNetwork && FsType is "ext4" or "btrfs" or "xfs" or "f2fs" or "tmpfs";
 
@@ -79,6 +84,8 @@ namespace NeuroGrid.Core {
       ENETDOWN = 100,
       ENETUNREACH = 101,
       ECONNRESET = 104,
+      ENOTCONN = 107,
+      ESHUTDOWN = 108,
       ETIMEDOUT = 110,
       ECONNREFUSED = 111,
       EHOSTDOWN = 112,
@@ -129,6 +136,7 @@ namespace NeuroGrid.Core {
       AT_FDCWD = -100,
       AT_SYMLINK_NOFOLLOW = 0x100,
       AT_REMOVEDIR = 0x200,
+      AT_NO_AUTOMOUNT = 0x800,
       AT_EMPTY_PATH = 0x1000,
       RENAME_NOREPLACE = 1;
 
@@ -444,7 +452,7 @@ namespace NeuroGrid.Core {
         case EINVAL: case ENAMETOOLONG: case ENOTDIR: case EISDIR: case ELOOP: return Trouble.Invalid;
         case ECANCELED: case EINTR: return Trouble.Cancelled;
         case EIO: case ENODEV: case ESTALE: case ETIMEDOUT: case EHOSTDOWN: case EHOSTUNREACH:
-        case ENETDOWN: case ENETUNREACH: case ECONNREFUSED: case ECONNRESET: case EREMOTEIO: case EPROTO: return Trouble.Unreachable;
+        case ENETDOWN: case ENETUNREACH: case ECONNREFUSED: case ECONNRESET: case ENOTCONN: case ESHUTDOWN: case EREMOTEIO: case EPROTO: return Trouble.Unreachable;
         default: return Trouble.Other;
       }
     }
@@ -522,6 +530,7 @@ namespace NeuroGrid.Core {
 
     static void UpdateCache(List<MountEntry> mounts) {
       var gates = ComputeGates(mounts);
+      Reach.Know(mounts);
       lock (mountLock) {
         cachedMounts = mounts;
         cachedGates = gates;
@@ -585,14 +594,17 @@ namespace NeuroGrid.Core {
 
     static bool IsOctal(char c) => c >= '0' && c <= '7';
 
-    /// <summary>Computes the Matrix Hub gate paths: / plus real disks and mounted network shares, deduplicating Btrfs subvolumes of the same device.</summary>
+    /// <summary>
+    /// Computes the Matrix Hub gate paths: / plus real disks and mounted network shares. A local drive that is mounted several times appears once, as do Btrfs
+    /// subvolumes. Folders of the same server share a device number as well, but are different things, and each needs a queue of its own in case it hangs.
+    /// </summary>
     internal static List<string> ComputeGates(List<MountEntry> mounts) {
       var gates = new List<string>();
       var seenDev = new HashSet<string>(StringComparer.Ordinal);
       var seenPaths = new HashSet<string>(StringComparer.Ordinal);
 
       // Always prefer "/" first if present.
-      var rootEntry = mounts.Find(m => m.MountPoint == "/");
+      var rootEntry = mounts.FindLast(m => m.MountPoint == "/");
       if (rootEntry != null) {
         gates.Add("/");
         seenPaths.Add("/");
@@ -600,14 +612,17 @@ namespace NeuroGrid.Core {
         else if (!string.IsNullOrEmpty(rootEntry.DevText)) seenDev.Add("dev:" + rootEntry.DevText);
       }
 
+      // Only what is mounted last at a place can be seen there, such as the server above the autofs of systemd.
+      var visible = new Dictionary<string, MountEntry>(StringComparer.Ordinal);
+      foreach (var m in mounts) visible[m.MountPoint] = m;
       // Sort by mount path length so shorter paths win for deduplication.
-      var sorted = new List<MountEntry>(mounts);
+      var sorted = new List<MountEntry>(visible.Values);
       sorted.Sort((a, b) => a.MountPoint.Length != b.MountPoint.Length ? a.MountPoint.Length - b.MountPoint.Length : string.CompareOrdinal(a.MountPoint, b.MountPoint));
 
       foreach (var m in sorted) {
         if (m.MountPoint == "/" || m.IsPseudo) continue;
         // Deduplicate Btrfs subvolumes of the same underlying block device (e.g. /home, /srv, /var/log on /dev/sdb2).
-        var key = m.IsBtrfs && !string.IsNullOrEmpty(m.Source) ? "btrfs:" + m.Source : "dev:" + m.DevText;
+        var key = m.IsBtrfs && !string.IsNullOrEmpty(m.Source) ? "btrfs:" + m.Source : m.IsNetwork || m.IsFuse && m.FsType != "fuseblk" ? "at:" + m.MountPoint : "dev:" + m.DevText;
         if (seenDev.Contains(key)) continue;
         seenDev.Add(key);
         if (seenPaths.Add(m.MountPoint)) gates.Add(m.MountPoint);
@@ -642,13 +657,13 @@ namespace NeuroGrid.Core {
       return path.Length > dir.Length && path[dir.Length] == '/' && path.StartsWith(dir, StringComparison.Ordinal);
     }
 
-    /// <summary>Real mount entry for a path (deepest mountpoint, including Btrfs subvolumes).</summary>
+    /// <summary>Real mount entry for a path (deepest mountpoint, including Btrfs subvolumes). Of several at the same place the last one, which covers the others.</summary>
     internal static MountEntry MountOf(string path, bool fresh = false) {
       var mounts = ReadMounts(fresh);
       MountEntry best = null;
       foreach (var m in mounts) {
         if (!IsSameOrInside(path, m.MountPoint)) continue;
-        if (best == null || m.MountPoint.Length > best.MountPoint.Length) best = m;
+        if (best == null || m.MountPoint.Length >= best.MountPoint.Length) best = m;
       }
       return best;
     }
@@ -674,19 +689,19 @@ namespace NeuroGrid.Core {
     public static bool ShouldSkipInWalk(string path, string startRoot) {
       var mounts = ReadMounts(false);
       var startMount = MountOf(startRoot, false);
-      foreach (var m in mounts) {
-        if (m.MountPoint != path) continue;
-        if (m.IsPseudo) return true;
-        // Same Btrfs source/device subvolume: walk into it.
-        if (startMount != null && startMount.IsBtrfs && m.IsBtrfs && startMount.Source == m.Source) return false;
-        // Another real gate/filesystem: skip.
-        return true;
-      }
-      return false;
+      var m = mounts.FindLast(mount => mount.MountPoint == path);
+      if (m == null) return false;
+      // Same Btrfs source/device subvolume: walk into it. Another real gate/filesystem: skip.
+      return m.IsPseudo || !(startMount != null && startMount.IsBtrfs && m.IsBtrfs && startMount.Source == m.Source);
     }
 
-    /// <summary>Calls statx relative to dirfd (or AT_FDCWD) without following symlinks by default.</summary>
+    /// <summary>
+    /// Calls statx relative to dirfd (or AT_FDCWD) without following symlinks by default. Looking at something never mounts it.
+    /// Throws Fail if a drive on the way does not answer.
+    /// </summary>
     public static int StatxAt(int dirfd, string path, int flags, out Statx buf) {
+      if (dirfd == AT_FDCWD && !Reach.To(path, (flags & AT_SYMLINK_NOFOLLOW) == 0)) throw Core.Fail.Of(ETIMEDOUT);
+      flags |= AT_NO_AUTOMOUNT;
       var bytes = ToBytesZ(path);
       fixed (byte* p = bytes) fixed (Statx* b = &buf) {
         return statx(dirfd, p, flags, STATX_BASIC_STATS | STATX_BTIME | STATX_MNT_ID, b);

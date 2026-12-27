@@ -172,6 +172,8 @@ namespace NeuroGrid.Core {
     }
 
     public static string RealPath(string path) {
+      // As if the drive had reported it itself.
+      if (!Reach.To(path)) return path;
       var bytes = ToBytesZ(path);
       var buf = new byte[4096];
       fixed (byte* p = bytes) fixed (byte* b = buf) {
@@ -194,6 +196,7 @@ namespace NeuroGrid.Core {
     public static bool SupportsChangeTime(string root) => MountOf(root, false)?.SupportsChangeTime ?? false;
 
     public static (long Free, long Total) Space(string folder) {
+      if (!Reach.To(folder, opens: true)) throw Core.Fail.Of(ETIMEDOUT);
       var bytes = ToBytesZ(folder);
       StatVfs vfs;
       fixed (byte* p = bytes) {

@@ -273,7 +273,8 @@ namespace NeuroGrid.App {
         }
         var kind = Kinds.Of(wanted);
         // What describes itself as a picture is asked for one first. For everything else the beginning of its text tells more than a symbol.
-        var pictureFirst = kind is FileKind.Picture or FileKind.Film or FileKind.Sound or FileKind.Pdf or FileKind.Document or FileKind.Archive || kind == FileKind.Program && Previews.IsRisky(wanted.Path) && wanted.Size > 1 << 20;
+        var pictureFirst = kind is FileKind.Picture or FileKind.Film or FileKind.Sound or FileKind.Pdf or FileKind.Document or FileKind.Archive || kind == FileKind.Program && wanted.Size > 1 << 20 && await Previews.IsRiskyAsync(wanted.Path);
+        if (mine != turn) return;
         if (!pictureFirst && await TryText(wanted, mine, token)) return;
         if (mine != turn) return;
         if (await TryPicture(wanted, mine, token)) return;

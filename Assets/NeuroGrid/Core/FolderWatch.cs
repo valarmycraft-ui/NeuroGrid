@@ -600,7 +600,7 @@ namespace NeuroGrid.Core {
           } else {
             // From the top, so that nothing further down can be exchanged unnoticed once it is watched.
             var good = WatchAbove(folder.Path, wanted);
-            var real = Linux.RealPath(folder.Path);
+            var real = Reach.To(folder.Path, true, Reach.Glance) ? Linux.RealPath(folder.Path) : folder.Path;
             // On another drive somebody else would have to report, for instance a server that does not.
             var near = Paths.Same(real, folder.Path) || Paths.Same(Paths.RootOf(real), root);
             if (near && !Paths.Same(real, folder.Path)) good &= WatchAbove(real, wanted);
@@ -642,8 +642,12 @@ namespace NeuroGrid.Core {
         // Several folders have the same ones above them.
         if (!wanted.Add(path) && mask == WatchNames && watched.TryGetValue(path, out var known)) return known;
         int wd;
-        fixed (byte* p = Linux.ToBytesZ(path)) wd = inotify_add_watch(inotifyFd, p, mask);
-        if (wd < 0) wd = -Linux.Errno;
+        if (!Reach.To(path, true, Reach.Glance)) {
+          wd = -Linux.ETIMEDOUT;
+        } else {
+          fixed (byte* p = Linux.ToBytesZ(path)) wd = inotify_add_watch(inotifyFd, p, mask);
+          if (wd < 0) wd = -Linux.Errno;
+        }
         if (watched.TryGetValue(path, out var before) && before == wd) return wd;
         // Another folder is there now, or none. The old one may be elsewhere and is of no interest.
         Forget(path);
@@ -832,6 +836,8 @@ namespace NeuroGrid.Core {
           foreach (var gate in Linux.ComputeGates(Linux.ReadMounts(true))) foreach (var c in gate + "\0") hash = unchecked((hash ^ c) * 1099511628211UL);
           return unchecked((long)hash);
         }
+        // One that hangs must not hold up the others.
+        if (!Reach.To(path, true, Reach.Glance)) return null;
         try {
           var facts = Linux.LookThrough(path);
           id = facts.Id;
