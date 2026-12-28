@@ -12,7 +12,7 @@ NeuroGrid ist ein räumlicher Dateimanager für Windows und Linux. Laufwerke sin
 | Papierkorb | Windows-Papierkorb | Papierkorb des Desktops (freedesktop) |
 | Einstellungen | `%APPDATA%\NeuroGrid` | `~/.config/NeuroGrid` |
 
-Fertige Fassungen stehen unter [Releases](https://github.com/valarmycraft-ui/NeuroGrid/releases). Bisher gibt es dort nur das AppImage, das Windows-Setup folgt. Bis dahin lässt es sich [selbst bauen](#weitergeben-windows).
+Fertige Fassungen stehen unter [Releases](https://github.com/valarmycraft-ui/NeuroGrid/releases). Dort gibt es das Setup für Windows und das AppImage für Linux, beide als Vorabversion. Das Windows-Setup lässt sich auch [selbst bauen](#weitergeben-windows).
 
 ## Starten unter Linux
 
